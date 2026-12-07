@@ -110,7 +110,6 @@
   --kf-homing-bump-w-scale: 0.22;
   --kf-homing-bump-h-scale: 0.04;
   --kf-homing-bump-top-scale: 0.76;
-  --kf-guide-w-scale: 0.02;
   --kf-runway-fade-scale: 0.60;
   --kf-judge-offset-scale: 0.62;   /* 判定标签位于目标键顶边上方 */
   --kf-judge-rise-scale: 0.25;     /* 判定标签浮升距离 */
@@ -133,14 +132,10 @@
   --kf-hit-ghost-scale: 1.08;
   --kf-burst-scale: 1.25;
 
-  /* 非文本引导线透明度基准（严禁用于含文字元素的整体降权） */
-  --kf-guide-alpha-primary: 0.30;
-  --kf-guide-alpha-secondary: 0.10;
 
   /* 层级 */
   --kf-z-keyboard: 1;
   --kf-z-hud: 2;
-  --kf-z-guide: 3;
   --kf-z-notes: 4;
   --kf-z-runway-fade: 5;
   --kf-z-feedback: 6;
@@ -250,7 +245,6 @@
   --kf-note-shadow-color: rgba(0, 0, 0, 0.16);
   --kf-note-shadow-ambient: rgba(0, 0, 0, 0.10);
   --kf-note-rim: rgba(0, 0, 0, 0.08);
-  --kf-guide-color: #0066CC;
 
   /* 跑道 */
   --kf-runway-fade-from: #F5F5F7;  /* 必须等于 --kf-bg-canvas */
@@ -356,7 +350,6 @@
   --kf-note-shadow-color: rgba(0, 0, 0, 0.60);
   --kf-note-shadow-ambient: rgba(0, 0, 0, 0.40);
   --kf-note-rim: rgba(255, 255, 255, 0.12);
-  --kf-guide-color: #5AB0FF;
 
   --kf-runway-fade-from: #0F0F11;
   --kf-progress-track: rgba(255, 255, 255, 0.08);
@@ -421,7 +414,6 @@
   --kf-homing-bump-w: calc(var(--u) * var(--kf-homing-bump-w-scale));
   --kf-homing-bump-h: max(2px, calc(var(--u) * var(--kf-homing-bump-h-scale)));
   --kf-homing-bump-top: calc(var(--u) * var(--kf-homing-bump-top-scale));
-  --kf-guide-w: max(1px, calc(var(--u) * var(--kf-guide-w-scale)));
   --kf-runway-fade-h: calc(var(--u) * var(--kf-runway-fade-scale));
   --kf-judge-offset: calc(var(--u) * var(--kf-judge-offset-scale));
   --kf-judge-rise: calc(var(--u) * var(--kf-judge-rise-scale));
@@ -475,4 +467,54 @@
 }
 [data-kf-stage] {
   --kf-key-height: var(--u);
+}
+
+:root {
+  --kf-combo-good: #14705B;
+  --kf-combo-perfect: #875814;
+  --kf-firework-rose: #A64760;
+  --kf-firework-coral: #97512E;
+  --kf-firework-gold: #87630C;
+  --kf-firework-jade: #317256;
+  --kf-firework-blue: #235F9D;
+  --kf-firework-violet: #6C5496;
+  --kf-firework-count: 10;
+  --kf-dur-firework: 360ms;
+  --kf-firework-dot-scale: 0.09;
+  --kf-firework-short-radius: 0.75;
+  --kf-firework-end-scale: 0.35;
+  --kf-firework-flash-alpha: 0.30;
+  --kf-combo-spark-size: var(--kf-space-1);
+  --kf-combo-spark-gap: var(--kf-space-1);
+  --kf-combo-spark-radius: var(--kf-radius-pill);
+  --kf-firework-reduced-bg:
+    radial-gradient(ellipse at 50% 36%, var(--kf-firework-rose), transparent 32%),
+    radial-gradient(ellipse at 62% 43%, var(--kf-firework-coral), transparent 32%),
+    radial-gradient(ellipse at 62% 57%, var(--kf-firework-gold), transparent 32%),
+    radial-gradient(ellipse at 50% 64%, var(--kf-firework-jade), transparent 32%),
+    radial-gradient(ellipse at 38% 57%, var(--kf-firework-blue), transparent 32%),
+    radial-gradient(ellipse at 38% 43%, var(--kf-firework-violet), transparent 32%);
+}
+
+:root[data-theme="dark"] {
+  --kf-combo-good: #67D8B3;
+  --kf-combo-perfect: #F1C779;
+  --kf-firework-rose: #EFA6B8;
+  --kf-firework-coral: #E7AA89;
+  --kf-firework-gold: #E7C775;
+  --kf-firework-jade: #8ACCAF;
+  --kf-firework-blue: #95BBE7;
+  --kf-firework-violet: #B9A8DE;
+  --kf-firework-reduced-bg:
+    radial-gradient(ellipse at 50% 36%, var(--kf-firework-rose), transparent 32%),
+    radial-gradient(ellipse at 62% 43%, var(--kf-firework-coral), transparent 32%),
+    radial-gradient(ellipse at 62% 57%, var(--kf-firework-gold), transparent 32%),
+    radial-gradient(ellipse at 50% 64%, var(--kf-firework-jade), transparent 32%),
+    radial-gradient(ellipse at 38% 57%, var(--kf-firework-blue), transparent 32%),
+    radial-gradient(ellipse at 38% 43%, var(--kf-firework-violet), transparent 32%);
+}
+
+[data-kf-stage] {
+  --kf-firework-dot-size: calc(var(--u) * var(--kf-firework-dot-scale));
+  --kf-combo-num-h: calc(var(--kf-combo-size) * var(--kf-line-tight));
 }

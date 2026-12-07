@@ -54,25 +54,13 @@ export function createKeyboardController(root: HTMLElement) {
       if (phase !== 'playing') setTarget();
     },
     onFeedback(event: FeedbackEvent) {
-      const key = keys.get(event.code);
-      const flash = event.type === 'wrongKey' || event.kind === 'miss';
-      const el = key?.querySelector<HTMLElement>(flash ? '.flash' : '.burst');
+      if (event.type === 'judgment' && event.noteId === targetId) setTarget();
+      if (event.type === 'judgment' && event.kind === 'hit') return;
+      const el = keys.get(event.code)?.querySelector<HTMLElement>('.flash');
       if (!el) return;
       el.getAnimations?.().forEach((animation) => animation.cancel());
-      el.dataset.kind = event.type === 'wrongKey' ? 'wrong' : event.kind;
-      if (event.type === 'judgment' && event.noteId === targetId) setTarget();
-      if (flash) el.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: WRONG_KEY_FLASH_MS });
-      else {
-        const css = getComputedStyle(el);
-        const scale = Number(css.getPropertyValue('--kf-burst-scale')) || 1;
-        el.animate?.(
-          [
-            { opacity: 1, transform: 'scale(1)' },
-            { opacity: 0, transform: 'scale(' + (event.kind === 'perfect' ? scale : (1 + scale) / 2) + ')' },
-          ],
-          { duration: parseFloat(css.getPropertyValue('--kf-dur-base')) || 220 },
-        );
-      }
+      el.dataset.kind = event.type === 'wrongKey' ? 'wrong' : 'miss';
+      el.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: WRONG_KEY_FLASH_MS });
     },
   };
 }

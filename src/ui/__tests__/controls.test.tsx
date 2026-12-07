@@ -322,3 +322,12 @@ it('H25/H26 announces phase transitions and gives icon controls accessible names
   rerender(<LiveStatus phase="finished" result={result} />);
   expect(screen.getByRole('status').textContent).toBe('本局完成，准确率 95%');
 });
+
+it.each([[1, 0, '0ms'], [0, null, '—'], [1, 247, '247ms']] as const)(
+  'E18 renders all six stats in reading order for %s hits at %s ms', (hits, avgReactionMs, time) => {
+    const { container } = render(<ResultSheet {...resultProps()} roundResult={{ ...result, hits, avgReactionMs }} />);
+    expect(Array.from(container.querySelectorAll('.kf-stats > span'), el => el.textContent)).toEqual([
+      '命中 ' + hits, '错过 3', '误触 0', '最大连击 8', '平均反应 ' + time, '得分 600',
+    ]);
+  },
+);

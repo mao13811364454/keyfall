@@ -3,7 +3,7 @@ import { GameEngine, type GameEngineOptions } from '../gameEngine';
 
 export const config: RoundConfig = {
   mode: 'stages', stage: 1, stageSpeed: 'medium', speedLevel: 1,
-  speedIncludeCommaPeriod: false, speedIncludeSpace: false,
+  speedIncludePunctuation: false, speedIncludeSpace: false,
 };
 
 export function fixture(codes: string[], blind = false, interval = 1100): GeneratedChart {

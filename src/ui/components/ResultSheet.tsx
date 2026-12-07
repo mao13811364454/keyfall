@@ -23,11 +23,11 @@ export function ResultSheet({
   const stages = r.mode === 'stages';
   const difference = r.firstRound ? r.kpm - r.firstRound.kpm : 0;
   const stats = [
-    [copy.perfect, r.perfects],
-    [copy.good, r.goods],
+    [copy.hit, r.hits],
     [copy.miss, r.misses],
     [copy.wrong, r.wrongKeyPresses],
     [copy.maxCombo, r.maxCombo],
+    [copy.averageReaction, r.avgReactionMs === null ? '—' : `${r.avgReactionMs}ms`],
     [copy.score, r.score],
   ] as const;
   return (

@@ -1,4 +1,5 @@
-import { vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { expect, vi } from 'vitest';
 import type {
   LedgerV1,
   RoundResult,
@@ -10,9 +11,25 @@ import type {
 import type { TopBarProps } from '../components/TopBar';
 import { getRecentCheckIns } from '../../storage/checkIn';
 
+function installTokens() {
+  if (!document.head.querySelector('[data-kf-tokens]')) {
+    const style = document.createElement('style');
+    style.dataset.kfTokens = '';
+    style.textContent = readFileSync('src/styles/tokens.css', 'utf8');
+    document.head.append(style);
+  }
+  const css = getComputedStyle(document.documentElement);
+  for (const [name, expected] of Object.entries({
+    '--kf-firework-count': '10', '--kf-dur-firework': '360ms',
+    '--kf-dur-release': '120ms', '--kf-firework-dot-scale': '0.09',
+  })) expect(css.getPropertyValue(name).trim(), name).toBe(expected);
+}
+installTokens();
+
 export const hud: HudSnapshot = {
   score: 0,
   combo: 0,
+  comboTier: 'none',
   multiplier: 1,
   progress: 0,
   notesJudged: 0,
@@ -40,7 +57,7 @@ export const ledger: LedgerV1 = {
     lastStage: 1,
     lastStageSpeed: 'medium',
     lastSpeedLevel: 1,
-    speedIncludeCommaPeriod: false,
+    speedIncludePunctuation: false,
     speedIncludeSpace: false,
   },
   firstRound: null,
@@ -66,8 +83,8 @@ export const result: RoundResult = {
   notesTotal: 60,
   score: 600,
   maxCombo: 8,
-  perfects: 47,
-  goods: 10,
+  hits: 57,
+  avgReactionMs: 247,
   misses: 3,
   wrongKeyPresses: 0,
 };
@@ -84,7 +101,7 @@ export function topProps(): TopBarProps {
     onSelectStage: vi.fn(),
     onSelectStageSpeed: vi.fn(),
     onSelectSpeedLevel: vi.fn(),
-    onToggleCommaPeriod: vi.fn(),
+    onTogglePunctuation: vi.fn(),
     onToggleSpace: vi.fn(),
     onSetTheme: vi.fn(),
     onToggleMute: vi.fn(),

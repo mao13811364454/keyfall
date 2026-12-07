@@ -49,7 +49,6 @@ export function KeyboardView({ resolvedOs, pool, phase, input, ref }: KeyboardVi
           {k.subLabel?.[resolvedOs] && <small>{k.subLabel[resolvedOs]}</small>}
           {k.homingBump && <i className="kf-bump" />}
           <i className="flash" />
-          <i className="burst" />
         </div>
       )),
     [keys, pool, resolvedOs, u],

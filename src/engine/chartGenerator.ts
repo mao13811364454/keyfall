@@ -1,7 +1,7 @@
 import {
-  getRowDropDistanceU, getRowTopYU, getSameFingerGapMs, GOOD_WINDOW_MS,
+  getRowDropDistanceU, getRowTopYU, getSameFingerGapMs,
   MIN_COLUMN_GAP_U, MIN_SPAWN_TIME_MS, PLAYABLE_KEY_MAP, SAME_FINGER_CROSS_ROW_GAP_MS,
-  SPEED_COMMA_PERIOD_CODES, SPEED_CORE_CODES, SPEED_LEVEL_PARAMS, SPEED_ROUND_DURATION_MS,
+  SPEED_PUNCTUATION_CODES, SPEED_CORE_CODES, SPEED_LEVEL_PARAMS, SPEED_ROUND_DURATION_MS,
   SPEED_SPACE_CODE, STAGE_1_GH_MIN_COUNT, STAGE_6_FAST_BEAT_MS, STAGE_6_FAST_FALL_SPEED_U,
   STAGE_KEY_POOLS, STAGE_NOTE_COUNT, STAGE_SPEED_PARAMS,
   type ChartNote, type GeneratedChart, type KeyDef, type RoundConfig,
@@ -54,10 +54,10 @@ function earliestTime(key: KeyDef, base: number, active: ChartNote[], speed: num
     /* Either enough distance separates the caps, or their lifetimes no longer overlap. */
     const offset = getRowTopYU(prior.row) - getRowTopYU(key.row);
     const gapMs = (MIN_COLUMN_GAP_U - offset) / speed * 1000;
-    const feasible = Math.max(earliest, prior.hitTimeMs + Math.min(gapMs, GOOD_WINDOW_MS + travel));
+    const feasible = Math.max(earliest, prior.hitTimeMs + Math.min(gapMs, travel));
     const gap = offset + (feasible - prior.hitTimeMs) / 1000 * speed;
     /* Round outward if conversion to a representable timestamp rounded the boundary down. */
-    earliest = gap < MIN_COLUMN_GAP_U && feasible - travel < prior.hitTimeMs + GOOD_WINDOW_MS
+    earliest = gap < MIN_COLUMN_GAP_U && feasible - travel < prior.hitTimeMs
       ? feasible + Number.EPSILON * feasible : feasible;
   }
   return earliest;
@@ -79,8 +79,8 @@ export function scheduleChart(config: RoundConfig, codes: readonly string[], ran
   const maxTravel = Math.max(...pool.map(k => getRowDropDistanceU(k.row))) / fallSpeedU * 1000;
   const leadInMs = Math.ceil(maxTravel) + MIN_SPAWN_TIME_MS;
   const roundEndMs = speedMode ? leadInMs + SPEED_ROUND_DURATION_MS : null;
-  const cutoff = roundEndMs === null ? Infinity : roundEndMs - GOOD_WINDOW_MS;
-  const horizon = Math.max(maxTravel + GOOD_WINDOW_MS, SAME_FINGER_CROSS_ROW_GAP_MS);
+  const cutoff = roundEndMs ?? Infinity;
+  const horizon = Math.max(maxTravel, SAME_FINGER_CROSS_ROW_GAP_MS);
   const notes: ChartNote[] = [];
   let active: ChartNote[] = [];
   let countG = 0;
@@ -131,7 +131,7 @@ export function scheduleChart(config: RoundConfig, codes: readonly string[], ran
 
 export function generateChart(config: RoundConfig, seed = 0, prefix?: readonly string[]): GeneratedChart {
   const pool = config.mode === 'stages' ? STAGE_KEY_POOLS[config.stage].codes : [
-    ...SPEED_CORE_CODES, ...(config.speedIncludeCommaPeriod ? SPEED_COMMA_PERIOD_CODES : []),
+    ...SPEED_CORE_CODES, ...(config.speedIncludePunctuation ? SPEED_PUNCTUATION_CODES : []),
     ...(config.speedIncludeSpace ? [SPEED_SPACE_CODE] : []),
   ];
   return scheduleChart(config, pool, seededRandom(seed), prefix);

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { numericToken } from '../../styles/numericToken';
 import { describe, it, expect } from 'vitest';
 import { VIEWPORT_PAD_X_PX, VIEWPORT_PAD_Y_PX } from '../../contracts';
 
@@ -49,6 +50,42 @@ describe('A design tokens', () => {
           }
         }
     }
+  });
+  it('reads equivalent development and minified CSS units, rejecting invalid tokens', () => {
+    const style = document.documentElement.style;
+    for (const [raw, unit, expected] of [['360ms','ms',360], ['.36s','ms',360], ['.3','',0.3]] as const) {
+      style.setProperty('--test', raw);
+      expect(numericToken(style, '--test', unit)).toBe(expected);
+    }
+    for (const raw of ['', 'calc(1px)', '12px', 'NaN', 'Infinity', '12']) {
+      style.setProperty('--test', raw);
+      expect(() => numericToken(style, '--test', 'ms')).toThrow('--test');
+    }
+    style.removeProperty('--test');
+  });
+  it('defines the two firework palettes, six reduced-motion gradients and stage-relative sizes', () => {
+    const names = ['combo-good', 'combo-perfect', ...['rose', 'coral', 'gold', 'jade', 'blue', 'violet'].map(c => 'firework-' + c)];
+    for (const [palette, expected] of [
+      [light, ['#14705B', '#875814', '#A64760', '#97512E', '#87630C', '#317256', '#235F9D', '#6C5496']],
+      [values(':root[data-theme="dark"]'), ['#67D8B3', '#F1C779', '#EFA6B8', '#E7AA89', '#E7C775', '#8ACCAF', '#95BBE7', '#B9A8DE']],
+    ] as const) {
+      expect(names.map(name => palette[name])).toEqual(expected);
+      const surface = palette['firework-reduced-bg']!;
+      expect(surface.match(/radial-gradient/g)).toHaveLength(6);
+      for (const name of names.slice(2)) expect(surface).toContain('var(--kf-' + name + ')');
+    }
+    expect(light).toMatchObject({
+      'firework-short-radius': '0.75', 'firework-end-scale': '0.35', 'firework-flash-alpha': '0.30',
+      'combo-spark-size': 'var(--kf-space-1)', 'combo-spark-gap': 'var(--kf-space-1)',
+      'combo-spark-radius': 'var(--kf-radius-pill)',
+    });
+    expect(values('[data-kf-stage]')).toMatchObject({
+      'firework-dot-size': 'calc(var(--u) * var(--kf-firework-dot-scale))',
+      'combo-num-h': 'calc(var(--kf-combo-size) * var(--kf-line-tight))',
+    });
+  });
+  it('removes unused runway guide tokens from every theme and stage', () => {
+    expect(clean(tokenFile)).not.toMatch(/--kf-(?:guide-|z-guide\b)/);
   });
   it('A2 shell and HUD budgets', () => {
     expect(parseFloat(light['page-pad-x']!) * 2).toBe(VIEWPORT_PAD_X_PX);
@@ -136,7 +173,7 @@ describe.each([
     pair('text-primary', 'control-thumb');
     for (const bg of ['bg-canvas', 'bg-surface', 'control-track', 'notice-bg']) pair('text-secondary', bg);
     pair('text-secondary', 'control-track', 4.5, 'control-hover');
-    for (const kind of ['perfect', 'good', 'miss']) pair('judge-' + kind, 'plate', 4.5, 'judge-pill-bg');
+    for (const tier of ['good', 'perfect']) pair('combo-' + tier, 'bg-canvas');
     pair('on-accent', 'accent');
     pair('badge-mastered-text', 'bg-surface', 4.5, 'badge-mastered-bg');
     pair('badge-perfect-text', 'badge-perfect-bg');

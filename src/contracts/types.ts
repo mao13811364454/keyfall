@@ -29,7 +29,9 @@ export type FingerColorToken =
   | 'thumb'
   | 'neutral';
 
-export type JudgmentKind = 'perfect' | 'good' | 'miss';
+export type JudgmentKind = 'hit' | 'miss';
+export type ComboTier = 'none' | 'good' | 'perfect';
+
 export type NoteStatus = 'pending' | 'hit' | 'missed';
 export type Multiplier = 1 | 1.5 | 2 | 2.5;
 export type RoundBadge = 'perfect' | 'mastered' | null;
@@ -55,7 +57,7 @@ export interface RoundConfig {
   stage: StageId;
   stageSpeed: StageSpeed;
   speedLevel: SpeedLevel;
-  speedIncludeCommaPeriod: boolean;
+  speedIncludePunctuation: boolean;
   speedIncludeSpace: boolean;
 }
 
@@ -88,6 +90,7 @@ export interface RenderNote {
 export interface HudSnapshot {
   score: number;
   combo: number;
+  comboTier: ComboTier;
   multiplier: Multiplier;
   progress: number;
   notesJudged: number;
@@ -106,11 +109,32 @@ export interface RunwayFrame {
 export type FeedbackEvent =
   | {
       type: 'judgment';
-      kind: JudgmentKind;
+      kind: 'hit';
       noteId: string;
       code: string;
       isBlind: boolean;
-      deltaMs: number | null;
+      yU: number;
+      opacityAtHit: number;
+      reactionMs: number;
+      travelDurationMs: number;
+      comboAfter: number;
+      comboTier: ComboTier;
+      milestone: number | null;
+      atMs: number;
+    }
+  | {
+      type: 'judgment';
+      kind: 'miss';
+      noteId: string;
+      code: string;
+      isBlind: boolean;
+      yU: number;
+      opacityAtHit: number;
+      reactionMs: null;
+      travelDurationMs: number;
+      comboAfter: 0;
+      comboTier: 'none';
+      milestone: null;
       atMs: number;
     }
   | {
@@ -133,7 +157,7 @@ export interface UserPreferences {
   lastStage: StageId;
   lastStageSpeed: StageSpeed;
   lastSpeedLevel: SpeedLevel;
-  speedIncludeCommaPeriod: boolean;
+  speedIncludePunctuation: boolean;
   speedIncludeSpace: boolean;
 }
 
@@ -148,15 +172,20 @@ export interface FirstRoundRecord {
 export interface KeyStatRecord {
   attempts: number;
   hits: number;
-  perfects: number;
-  ewmaAbsErrorMs: number;
+  /**
+   * V1.1 反应时间 EWMA（ms）。
+   * - 新建 V1.1 键在 hits === 0 时为 0；首次 V1.1 命中后记录真实 reactionMs EWMA（>= 0）。
+   * - 仅当记录来自 V1.0 旧账本且尚未产生 V1.1 真实命中样本时为 null（此时必须成对携带 legacyPerfects 与 legacyEwmaAbsErrorMs）。
+   */
+  ewmaReactionMs: number | null;
+  legacyPerfects?: number;
+  legacyEwmaAbsErrorMs?: number;
 }
 
 export interface RoundKeyStatDelta {
   attempts: number;
   hits: number;
-  perfects: number;
-  absErrorsMs: number[];
+  reactionTimesMs: number[];
 }
 
 export interface RoundRecordInput {
@@ -166,10 +195,10 @@ export interface RoundRecordInput {
   score: number;
   maxCombo: number;
   notesTotal: number;
-  perfects: number;
-  goods: number;
+  hits: number;
   misses: number;
   wrongKeyPresses: number;
+  avgReactionMs: number | null;
   accuracy: number;
   kpm: number;
   badge: RoundBadge;
@@ -218,10 +247,10 @@ export interface RoundResult {
   score: number;
   maxCombo: number;
   notesTotal: number;
-  perfects: number;
-  goods: number;
+  hits: number;
   misses: number;
   wrongKeyPresses: number;
+  avgReactionMs: number | null;
   accuracy: number;
   kpm: number;
   badge: RoundBadge;

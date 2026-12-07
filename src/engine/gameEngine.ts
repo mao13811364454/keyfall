@@ -1,11 +1,12 @@
 import {
-  BLIND_FADE_END_PROGRESS, BLIND_FADE_START_PROGRESS, getRowDropDistanceU, getRowTopYU, PLAYABLE_KEY_MAP,
+  PLAYABLE_KEY_MAP,
   SPEED_ROUND_DURATION_MS, type FeedbackEvent, type GamePhase, type GeneratedChart, type LiveInputState,
   type RenderNote, type RoundConfig, type RoundRecordInput, type RoundResult, type RunwayFrame,
 } from '../contracts';
 import { generateChart } from './chartGenerator';
 import { HomingGate } from './homingGate';
-import { comboMultiplier, Judgment } from './judgment';
+import { comboMultiplier, comboTier, Judgment } from './judgment';
+import { computeNoteVisual } from './physics';
 
 export interface GameEngineOptions {
   chartFactory?: (config: RoundConfig) => GeneratedChart;
@@ -24,7 +25,6 @@ export class GameEngine {
   private chart!: GeneratedChart;
   private judgment!: Judgment;
   private tailStart = Infinity;
-  private maxTravelMs = 0;
   private tailSignaled = false;
   private stageActive = true;
   private state: GamePhase = 'ready';
@@ -50,8 +50,7 @@ export class GameEngine {
   private buildRound() {
     this.chart = this.options.chartFactory?.(this.config) ?? generateChart(this.config, Math.random() * 4294967296);
     this.judgment = new Judgment(this.chart, e => this.options.onFeedback?.(e));
-    this.maxTravelMs = this.chart.notes.reduce((max, note) => Math.max(max, note.travelDurationMs), 0);
-    this.tailStart = this.chart.notes.find(note => note.isBlind)?.spawnTimeMs ?? Infinity;
+    this.tailStart = this.chart.notes.reduce((first, n) => n.isBlind ? Math.min(first, n.spawnTimeMs) : first, Infinity);
     this.tailSignaled = false;
     this.elapsed = 0;
     this.totalPaused = 0;
@@ -125,7 +124,7 @@ export class GameEngine {
       this.options.onBlindCue?.();
     }
     this.judgment.expire(this.elapsed);
-    if (code && now <= end && (this.config.mode === 'speed' || this.judgment.judged < this.chart.notes.length)) {
+    if (code && (this.config.mode === 'speed' ? now < end : this.judgment.judged < this.chart.notes.length)) {
       this.judgment.press(code, this.elapsed);
     }
     if (this.config.mode === 'speed' ? now >= end : this.judgment.judged === this.chart.notes.length) {
@@ -151,16 +150,10 @@ export class GameEngine {
     const notes: RenderNote[] = [];
     let primaryTargetNoteId: string | null = null;
     for (const n of this.judgment.pending()) {
-      if (n.hitTimeMs - this.maxTravelMs > now) break;
+      if (n.hitTimeMs - this.judgment.maxTravelMs > now) break;
       if (n.spawnTimeMs > now) continue;
       if (!n.isBlind) primaryTargetNoteId ??= n.id;
-      let opacity = 1;
-      if (n.isBlind) {
-        const fadeStart = n.spawnTimeMs + n.travelDurationMs * BLIND_FADE_START_PROGRESS;
-        const fadeEnd = n.spawnTimeMs + n.travelDurationMs * BLIND_FADE_END_PROGRESS;
-        opacity = Math.max(0, Math.min(1, (fadeEnd - now) / (fadeEnd - fadeStart)));
-      }
-      const yU = getRowTopYU(n.row) - (n.hitTimeMs - now) / n.travelDurationMs * getRowDropDistanceU(n.row);
+      const { yU, opacity } = computeNoteVisual(n, now);
       notes.push(Object.freeze({ id: n.id, code: n.code, yU, opacity, status: 'pending', isBlind: n.isBlind }));
     }
     const { leadInMs, roundEndMs } = this.chart;
@@ -168,7 +161,7 @@ export class GameEngine {
     const notesTotal = this.chart.notes.length;
     const duration = SPEED_ROUND_DURATION_MS;
     const hud = Object.freeze({
-      score, combo, multiplier: comboMultiplier(combo), notesTotal, notesJudged: judged,
+      score, combo, comboTier: comboTier(combo), multiplier: comboMultiplier(combo), notesTotal, notesJudged: judged,
       remainingMs: roundEndMs === null ? null : Math.min(duration, Math.max(0, Math.ceil(roundEndMs - now))),
       progress: roundEndMs === null ? judged / Math.max(1, notesTotal) : Math.min(1, Math.max(0, (now - leadInMs) / duration)),
       blindPhase: roundEndMs === null ? (this.tailSignaled ? 'tail' : 'none') : (this.config.speedLevel === 10 ? 'full' : 'none'),

@@ -11,7 +11,7 @@ function roundConfig(p: UserPreferences) {
     stage: p.lastStage,
     stageSpeed: p.lastStageSpeed,
     speedLevel: p.lastSpeedLevel,
-    speedIncludeCommaPeriod: p.speedIncludeCommaPeriod,
+    speedIncludePunctuation: p.speedIncludePunctuation,
     speedIncludeSpace: p.speedIncludeSpace,
   };
 }
@@ -25,25 +25,18 @@ export function useGame(prefs: UserPreferences, onRecordRound: GameEngineOptions
   const [phase, setPhase] = useState<GamePhase>('ready');
   const [audioAvailable, setAudioAvailable] = useState(() => soundEngine.isAvailable());
   const [engine] = useState(() => {
-    let combo = 0;
     function feedback(event: FeedbackEvent) {
       runway.current?.onFeedback(event);
       keyboard.current?.onFeedback(event);
       if (event.type === 'wrongKey' || event.kind === 'miss') {
-        combo = 0;
         soundEngine.playSoftMiss();
-      } else {
-        combo++;
-        if (event.kind === 'perfect') soundEngine.playPerfect(combo);
-        else soundEngine.playGood();
-      }
+      } else soundEngine.playHit(event.comboAfter);
     }
     return new GameEngine(roundConfig(prefs), {
       onRecordRound,
       onFeedback: feedback,
       onBlindCue: () => soundEngine.playBlindCue(),
       onStart() {
-        combo = 0;
         soundEngine.playStart();
       },
       onFinish() {

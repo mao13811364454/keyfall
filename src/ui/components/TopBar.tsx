@@ -27,7 +27,7 @@ export interface TopBarProps {
   onSelectStage(stage: StageId): void;
   onSelectStageSpeed(speed: StageSpeed): void;
   onSelectSpeedLevel(level: SpeedLevel): void;
-  onToggleCommaPeriod(): void;
+  onTogglePunctuation(): void;
   onToggleSpace(): void;
   onSetOsMode(os: OsMode): void;
   onToggleMute(): void;
@@ -116,11 +116,11 @@ export function TopBar(p: TopBarProps) {
                 badge: badge(n),
               }))}
             />
-            <KfButton aria-pressed={prefs.speedIncludeCommaPeriod} onClick={p.onToggleCommaPeriod}>
-              {copy.comma}
+            <KfButton aria-pressed={prefs.speedIncludePunctuation} onClick={p.onTogglePunctuation}>
+              {copy.includePunctuation}
             </KfButton>
             <KfButton aria-pressed={prefs.speedIncludeSpace} onClick={p.onToggleSpace}>
-              {copy.space}
+              {copy.includeSpace}
             </KfButton>
           </>
         )}

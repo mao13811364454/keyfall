@@ -30,13 +30,13 @@ export const MOBILE_BREAKPOINT_PX = 768;
 export const TABLET_BREAKPOINT_PX = 1024;
 
 // ============ 判定、物理与状态机 ============
-export const PERFECT_WINDOW_MS = 90;
-export const GOOD_WINDOW_MS = 190;
-export const MISS_TIMEOUT_MS = 190;
-export const WRONG_KEY_ATTRIBUTION_WINDOW_MS = 450;
+export const HIT_BASE_SCORE = 100;
+export const COMBO_TIER_GOOD = 10;
+export const COMBO_TIER_PERFECT = 20;
+export const COMBO_MILESTONE_STEP = 10;
 export const WRONG_KEY_FLASH_MS = 180;
-export const BLIND_FADE_START_PROGRESS = 0.35;
-export const BLIND_FADE_END_PROGRESS = 0.50;
+export const BLIND_FADE_START_PROGRESS = 0.20;
+export const BLIND_FADE_END_PROGRESS = 0.30;
 export const MIN_COLUMN_GAP_U = 1.6;
 export const SAME_FINGER_GAP_MS = 450;
 export const SAME_FINGER_CROSS_ROW_GAP_MS = 550;
@@ -86,7 +86,7 @@ export const SPEED_CORE_CODES: readonly string[] = [
   'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM',
 ];
 
-export const SPEED_COMMA_PERIOD_CODES: readonly string[] = ['Comma', 'Period'];
+export const SPEED_PUNCTUATION_CODES: readonly string[] = ['Comma', 'Period', 'Semicolon', 'Slash'];
 export const SPEED_SPACE_CODE = 'Space' as const;
 
 export const STAGE_1_ANCHOR_CODES: readonly string[] = [
@@ -121,8 +121,8 @@ export const STAGE_1_KEY_POOL: Stage1KeyPool = {
 export const STAGE_KEY_POOLS: StageKeyPools = {
   1: STAGE_1_KEY_POOL,
   2: { codes: ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP'] },
-  3: { codes: ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash'] },
-  4: { codes: [...SPEED_CORE_CODES, ...SPEED_COMMA_PERIOD_CODES] },
+  3: { codes: ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'Space'] },
+  4: { codes: [...SPEED_CORE_CODES, ...SPEED_PUNCTUATION_CODES, SPEED_SPACE_CODE] },
   5: {
     codes: [
       'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5',
@@ -136,6 +136,9 @@ export const STAGE_KEY_POOLS: StageKeyPools = {
 // ============ 存储与徽章 ============
 export const LEDGER_STORAGE_KEY = 'keyfall:ledger:v1';
 export const LEDGER_SCHEMA_VERSION = 1 as const;
+export const HEATMAP_REACTION_FAST_MS = 350;
+export const HEATMAP_REACTION_RANGE_MS = 1050;
+export const LEGACY_REACTION_BASELINE_MS = 700;
 export const EWMA_ALPHA = 0.25;
 export const CHECKIN_RETENTION_DAYS = 60;
 export const CHECKIN_DISPLAY_DAYS = 14;

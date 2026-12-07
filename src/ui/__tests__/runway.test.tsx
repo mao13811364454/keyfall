@@ -8,7 +8,6 @@ import {
   getKeyVisualLeftU,
   getKeyVisualWidthU,
   getRowTopYU,
-  KEY_HEIGHT_U,
   SPAWN_Y_U,
   SPEED_CORE_CODES,
   SPEED_LEVEL_PARAMS,
@@ -24,7 +23,7 @@ import {
   type HudController,
   type KeyboardController,
 } from '../index';
-import { frame, note, hud, waapiStub } from './fixtures';
+import { frame, note, hud, mediaStub, waapiStub } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -60,17 +59,17 @@ function setup(u = 50, os: ResolvedOsMode = 'mac') {
   };
 }
 const judgment = (
-  kind: 'perfect' | 'good' | 'miss',
+  kind: 'hit' | 'miss',
   isBlind = false,
   noteId = 'n',
 ): Extract<FeedbackEvent, { type: 'judgment' }> => ({
   type: 'judgment',
-  kind,
   noteId,
   code: 'KeyF',
   isBlind,
   atMs: 0,
-  deltaMs: null,
+  ...kind === 'hit' ? { kind, reactionMs: 80, comboAfter: 1 } : { kind, reactionMs: null, comboAfter: 0 },
+  yU: 2, opacityAtHit: isBlind ? 0 : 1, travelDurationMs: 1000, comboTier: 'none', milestone: null,
 });
 it.each(['mac', 'win'] as const)('B6 renders each frozen code and legend on %s', (os) => {
   const { container } = setup(50, os);
@@ -104,14 +103,13 @@ it.each([
   [50, 1],
   [50, 2],
   [50.85, 1],
-])('B6 continuous key / cap / guide geometry at %f × %i', (u, dpr) => {
+])('B6 continuous key / cap geometry at %f × %i', (u, dpr) => {
   vi.stubGlobal('devicePixelRatio', dpr);
   const { renderer, pool, container } = setup(u);
   for (const code of ['KeyF', 'Enter', 'Space']) {
     const key = getKeyDef(code)!;
     renderer.render(frame([note('n', code)]));
     const cap = pool.querySelector<HTMLElement>('[data-note-id="n"]')!;
-    const guide = cap.previousElementSibling as HTMLElement;
     const bottom = container.querySelector<HTMLElement>('[data-code="' + code + '"]')!;
     const x = getKeyVisualLeftU(key.xU) * u,
       w = getKeyVisualWidthU(key.wU) * u,
@@ -122,15 +120,7 @@ it.each([
     expect(
       parseFloat(pool.style.getPropertyValue('--kf-span-' + cap.dataset.span!.replace('.', '-'))),
     ).toBeCloseTo(w, 8);
-    const maxHeight = parseFloat(pool.style.getPropertyValue('--kf-guide-max-h'));
-    expect(maxHeight).toBeCloseTo((getRowTopYU(4) + KEY_HEIGHT_U / 2) * u, 8);
-    const bottomY = (1 + KEY_HEIGHT_U) * u;
-    const targetY = (getRowTopYU(key.row) + KEY_HEIGHT_U / 2) * u;
-    expect(guide.style.transform).toContain(`translate3d(${center}px, ${bottomY}px, 0) translateX(-50%)`);
-    const scale = Number(guide.style.transform.match(/scaleY\(([^)]+)\)/)?.[1]);
-    expect(bottomY + scale * maxHeight).toBeCloseTo(targetY, 8);
-    renderer.render(frame([note('n', code, { yU: getRowTopYU(key.row) })]));
-    expect(guide.style.transform).toBe(`translate3d(${center}px, ${targetY}px, 0) translateX(-50%) scaleY(0)`);
+    expect(x + w / 2).toBeCloseTo(center, 8);
     if (code === 'Space' && u === 50) {
       expect(x).toBeCloseTo(203, 12);
       expect([w, center]).toEqual([306.5, 356.25]);
@@ -144,11 +134,14 @@ it('C9/C10 keeps 15 notes in the same DOM pool across 1000 moving and recycling 
   renderer.render(frame(notes));
   expect(pool.querySelectorAll('[data-note-id]')).toHaveLength(15);
   const before = new Set(pool.children);
+  expect(pool.querySelectorAll('*')).toHaveLength(before.size);
+  expect([...before].every(el => el.matches('[data-finger][data-span]'))).toBe(true);
   const observer = new MutationObserver(() => {});
   observer.observe(pool, { subtree: true, childList: true });
+  observer.observe(feedback, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-span'] });
   const forbidden: string[] = [];
   let flips = 0;
-  for (const el of before as Set<HTMLElement>) {
+  for (const el of [...before, ...feedback.querySelectorAll('*')] as HTMLElement[]) {
     const style = el.style;
     Object.defineProperty(el, 'style', {
       value: new Proxy(style, {
@@ -172,29 +165,25 @@ it('C9/C10 keeps 15 notes in the same DOM pool across 1000 moving and recycling 
   ];
   for (let i = 0; i < 1000; i++) {
     if (i === 500) {
-      renderer.onFeedback(judgment('good', false, notes[0]!.id));
+      renderer.onFeedback({ ...judgment('hit', false, notes[0]!.id), code: notes[0]!.code });
       notes[0] = note('replacement', 'Enter');
-      expect(feedback.children).toHaveLength(2);
+      expect(feedback.querySelectorAll('[data-active]')).toHaveLength(1);
     }
     renderer.render(frame(notes.map((n) => ({ ...n, yU: i / 100 }))));
   }
   for (const spy of reads) expect(spy).not.toHaveBeenCalled();
   expect(forbidden).toEqual([]);
-  expect(flips).toBe(4);
+  expect(flips).toBe(2);
   expect(observer.takeRecords()).toHaveLength(0);
   const after = new Set(pool.children);
   expect(after.size).toBe(before.size);
   for (const el of before) expect(after.has(el)).toBe(true);
   observer.disconnect();
-  vi.advanceTimersByTime(159);
-  expect(feedback.children).toHaveLength(2);
+  vi.advanceTimersByTime(359);
+  expect(feedback.querySelectorAll('[data-active]')).toHaveLength(1);
   vi.advanceTimersByTime(1);
-  expect(feedback.children).toHaveLength(1);
-  expect(feedback.textContent).toBe('不错');
-  vi.advanceTimersByTime(259);
-  expect(feedback.children).toHaveLength(1);
-  vi.advanceTimersByTime(1);
-  expect(feedback.children).toHaveLength(0);
+  expect(feedback.querySelector('[data-active]')).toBeNull();
+  expect(feedback.children).toHaveLength(14);
 });
 it('C9/C10 keeps text, layout attributes and children fixed as 25 level-9 letters enter and leave', () => {
   const { renderer, pool } = setup();
@@ -253,10 +242,8 @@ it('D12–D14 handles illegal blind targets, passing rows and hidden missed slot
     expect(targets()).toEqual(primary === 'n' ? ['KeyF'] : []);
   }
   const cap = pool.querySelector<HTMLElement>('[data-note-id="n"]')!;
-  const guide = cap.previousElementSibling as HTMLElement;
-  expect(guide.style.opacity).toBe('0.3');
-  renderer.onFeedback(judgment('perfect'));
-  keys.onFeedback(judgment('perfect'));
+  renderer.onFeedback(judgment('hit'));
+  keys.onFeedback(judgment('hit'));
   expect(cap.style.visibility).toBe('hidden');
   expect(targets()).toEqual([]);
   for (const opacity of [1, 0.5, 0]) {
@@ -265,8 +252,8 @@ it('D12–D14 handles illegal blind targets, passing rows and hidden missed slot
     keys.render(f);
     expect(pool.querySelector('[data-note-id="blind"]')).toBe(cap);
     expect(targets()).toEqual([]);
-    expect([cap.style.opacity, guide.style.opacity]).toEqual([String(opacity), String(opacity * 0.1)]);
-    for (const el of [cap, guide]) expect(el.style.visibility).toBe(opacity ? 'visible' : 'hidden');
+    expect(cap.style.opacity).toBe(String(opacity));
+    expect(cap.style.visibility).toBe(opacity ? 'visible' : 'hidden');
     expect(container.querySelector('[data-code="KeyR"]')!.outerHTML).toBe(top);
   }
   const observed = new MutationObserver(() => {});
@@ -274,13 +261,13 @@ it('D12–D14 handles illegal blind targets, passing rows and hidden missed slot
   renderer.render(frame([note('blind', 'KeyF', { status: 'missed', opacity: 0, isBlind: true })]));
   expect(observed.takeRecords()).toHaveLength(0);
   observed.disconnect();
-  expect(guide.style.visibility).toBe('hidden');
-  const count = feedback.children.length;
+  const active = () => feedback.querySelectorAll('[data-active]').length;
+  const count = active();
   renderer.onFeedback(judgment('miss', true, 'blind'));
-  expect(feedback.children.length).toBe(count + 1);
-  renderer.onFeedback(judgment('good', true, 'blind'));
-  expect(feedback.children.length).toBe(count + 2);
-  expect(feedback.lastElementChild?.textContent).toBe('不错');
+  expect(active()).toBe(count);
+  renderer.onFeedback(judgment('hit', true, 'blind'));
+  expect(active()).toBe(count + 1);
+  expect(feedback.querySelector('[data-judgment]')).toBeNull();
 });
 it('E15 flashes the pressed key for 180ms and leaves notes untouched', () => {
   const { renderer, keys, pool, container, feedback } = setup();
@@ -292,30 +279,27 @@ it('E15 flashes the pressed key for 180ms and leaves notes untouched', () => {
   expect(animate.mock.contexts[0]).toBe(container.querySelector('[data-code="KeyJ"] .flash'));
   expect(animate).toHaveBeenCalledWith([{ opacity: 1 }, { opacity: 0 }], { duration: 180 });
   expect(pool.querySelector('[data-note-id="n"]')).toBeTruthy();
-  expect(feedback.children.length).toBe(0);
-  for (const [kind, text] of [
-    ['perfect', '完美'],
-    ['good', '不错'],
-    ['miss', '错过'],
-  ] as const) {
+  expect(feedback.querySelector('[data-active]')).toBeNull();
+  for (const kind of ['hit', 'miss'] as const) {
     renderer.onFeedback(judgment(kind));
-    expect(feedback.lastElementChild?.textContent).toBe(text);
+    keys.onFeedback(judgment(kind));
+    expect(feedback.querySelectorAll('[data-active]')).toHaveLength(1);
+    expect(feedback.querySelector('[data-judgment]')).toBeNull();
   }
+  expect(animate.mock.contexts.at(-1)).toBe(container.querySelector('[data-code="KeyF"] .flash'));
 });
 
 it('updates a frozen note on platform or size changes without allocating a slot or advancing time', () => {
   const { renderer, pool } = setup(50, 'mac');
   renderer.render(frame([note('enter', 'Enter')]));
   const cap = pool.querySelector<HTMLElement>('[data-note-id]')!;
-  const guide = cap.previousElementSibling as HTMLElement;
   expect(cap.textContent).toBe('return');
   renderer.setLayout(getKeyboardLayout('win'), 36);
   const key = getKeyDef('Enter')!;
   expect(pool.querySelector('[data-note-id]')).toBe(cap);
   expect(cap.textContent).toBe('Enter');
   expect(cap.style.transform).toBe('translate3d(' + getKeyVisualLeftU(key.xU) * 36 + 'px, 36px, 0)');
-  expect(guide.style.transform).toContain('translate3d(' + getKeyCenterXU(key.xU, key.wU) * 36 + 'px');
-  renderer.onFeedback({ ...judgment('perfect'), code: 'Enter', noteId: 'enter' });
+  renderer.onFeedback({ ...judgment('hit'), code: 'Enter', noteId: 'enter' });
   renderer.setLayout(getKeyboardLayout('mac'), 50);
   expect(cap.style.visibility).toBe('hidden');
 });
@@ -338,24 +322,20 @@ it('releases a miss on clock reset and renders the next round’s note with the 
   const { renderer, pool } = setup();
   renderer.render(frame([note('0')], '0', 62_000));
   const cap = pool.querySelector<HTMLElement>('[data-note-id="0"]')!;
-  const guide = cap.previousElementSibling as HTMLElement;
   renderer.onFeedback({ ...judgment('miss', false, '0'), atMs: 62_000 });
   renderer.render(frame([], null, 0));
-  for (const el of [cap, guide]) {
-    expect(el.style.visibility).toBe('hidden');
-    expect(el.style.opacity).toBe('0');
-  }
+  expect(cap.style.visibility).toBe('hidden');
+  expect(cap.style.opacity).toBe('0');
   expect(cap.dataset.noteId).toBeUndefined();
 
   const next = note('0', 'KeyJ', { opacity: 0.5 });
   for (const nowMs of [100, 62_200]) {
     renderer.render(frame([next], '0', nowMs));
     const nextCap = pool.querySelector<HTMLElement>('[data-note-id="0"]')!;
-    const nextGuide = nextCap.previousElementSibling as HTMLElement;
-    expect([cap.style.visibility, guide.style.visibility]).toEqual(['hidden', 'hidden']);
+    expect(cap.style.visibility).toBe('hidden');
     expect(nextCap.textContent).toBe('J');
-    expect([nextCap.style.visibility, nextGuide.style.visibility]).toEqual(['visible', 'visible']);
-    expect([nextCap.style.opacity, nextGuide.style.opacity]).toEqual(['0.5', '0.15']);
+    expect(nextCap.style.visibility).toBe('visible');
+    expect(nextCap.style.opacity).toBe('0.5');
   }
 });
 
@@ -374,14 +354,14 @@ it.each(['KeyF', 'KeyJ'])('cancels a still-active fade when %s reuses its ID wit
   expect(next.style.opacity).toBe('0.5');
 });
 
-it('prebinds two slots per playable key and reuses the extra slot for a third concurrent F', () => {
+it('prebinds slots for concurrent notes and a fading miss without growing the pool', () => {
   const { renderer, pool } = setup();
   const keys = getKeyboardLayout('mac').filter((k) => !k.isDecor);
   const caps = Array.from(pool.querySelectorAll<HTMLElement>('[data-span]'));
-  expect(caps).toHaveLength(96);
+  expect(caps).toHaveLength(keys.length * 3);
   for (const key of keys) {
     const pair = caps.filter((cap) => cap.textContent === key.label.mac);
-    expect(pair).toHaveLength(2);
+    expect(pair).toHaveLength(3);
     for (const cap of pair) {
       expect(cap.style.visibility).toBe('hidden');
       expect(cap.dataset.span).toBe(String(key.wU));
@@ -394,7 +374,7 @@ it('prebinds two slots per playable key and reuses the extra slot for a third co
   const pending = [...SPEED_CORE_CODES.slice(0, 14), 'KeyF'].map((code, i) => note(String(i), code));
   renderer.render(frame(pending, null, 80));
   expect(pool.querySelectorAll('[data-note-id]')).toHaveLength(17);
-  expect(pool.children).toHaveLength((96 + 1) * 2);
+  expect(Array.from(pool.children)).toEqual(caps);
   for (const id of ['a', 'b']) {
     expect(pool.querySelector<HTMLElement>('[data-note-id="' + id + '"]')!.style.opacity).toBe('0.5');
   }
@@ -406,9 +386,103 @@ it('prebinds two slots per playable key and reuses the extra slot for a third co
   expanded.forEach((el, i) => expect(pool.children[i]).toBe(el));
 });
 
-it('uses a 220ms hit burst when the base duration is missing', () => {
-  const { keys } = setup();
+it.each([['KeyF', 8], ['Backspace', 2], ['Enter', 2], ['Space', 2]] as const)(
+  'recycles only the oldest %s flower, ignoring stale deadlines and child events', (code, capacity) => {
+    vi.useFakeTimers();
+    const { renderer, feedback } = setup();
+    const nodes = [...feedback.querySelectorAll('*')];
+    const observer = new MutationObserver(() => {});
+    observer.observe(feedback, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-span'] });
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const slots = [...feedback.querySelectorAll<HTMLElement>(`[data-span="${getKeyDef(code)!.wU}"]`)];
+    expect(slots).toHaveLength(capacity);
+    const other = code === 'KeyF' ? 'Space' : 'KeyF';
+    renderer.onFeedback({ ...judgment('hit'), code: other });
+    for (let i = 0; i < 50; i++) {
+      renderer.onFeedback({ ...judgment('hit'), noteId: String(i), code, yU: i - 1 });
+      const slot = slots[i % capacity]!;
+      expect(slot.children).toHaveLength(11);
+      expect(slot.style.transform).toContain(', ' + ((i - 1) * 50) + 'px, 0)');
+      slot.firstElementChild!.dispatchEvent(new Event('animationend', { bubbles: true }));
+      if (i >= capacity) (timers.mock.calls[i - capacity + 1]![0] as () => void)();
+      expect(slot.dataset.active).toBe('true');
+    }
+    expect(feedback.querySelectorAll('[data-active]')).toHaveLength(capacity + 1);
+    vi.advanceTimersByTime(360);
+    expect(feedback.querySelector('[data-active]')).toBeNull();
+    expect(observer.takeRecords()).toHaveLength(0);
+    expect([...feedback.querySelectorAll('*')]).toEqual(nodes);
+    observer.disconnect();
+  },
+);
+
+it('releases moving particles on reduced motion and reuses the same surface for one flash', () => {
+  vi.useFakeTimers();
+  const media = mediaStub();
+  const { renderer, feedback } = setup();
   const animate = waapiStub();
-  keys.onFeedback(judgment('perfect'));
-  expect(animate).toHaveBeenCalledWith(expect.any(Array), { duration: 220 });
+  renderer.onFeedback(judgment('hit'));
+  expect(animate).toHaveBeenCalledTimes(10);
+  media('(prefers-reduced-motion: reduce)', true);
+  expect(feedback.querySelector('[data-active]')).toBeNull();
+  for (const call of animate.mock.results) expect(call.value.cancel).toHaveBeenCalledOnce();
+  renderer.onFeedback(judgment('hit'));
+  expect(animate).toHaveBeenCalledTimes(11);
+  expect(animate).toHaveBeenLastCalledWith([{ opacity: 0.30 }, { opacity: 0 }], expect.objectContaining({ duration: 120 }));
+  vi.advanceTimersByTime(120);
+  expect(feedback.querySelector('[data-active]')).toBeNull();
+  renderer.onFeedback(judgment('hit'));
+  renderer.destroy();
+  renderer.destroy();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(feedback.isConnected).toBe(false);
+});
+
+it('only animates a genuine tier promotion in uninterrupted play', () => {
+  const media = mediaStub();
+  const ref = createRef<HudController>();
+  const tree = (phase: 'playing' | 'paused', key = 'hud') =>
+    <Hud key={key} ref={ref} phase={phase} title="" />;
+  const { container, rerender } = render(tree('playing'));
+  function update(combo: number, label: string, entered: boolean) {
+    ref.current!.render({ ...hud, combo, comboTier: combo >= 20 ? 'perfect' : combo >= 10 ? 'good' : 'none' });
+    const tier = container.querySelector('.kf-combo-tier')!;
+    expect(container.querySelector('.kf-combo-number')!.textContent).toBe(combo < 5 ? '' : String(combo));
+    expect(tier.textContent).toBe(label);
+    expect(tier.hasAttribute('data-enter')).toBe(entered);
+  }
+  update(20, 'PERFECT', false);
+  for (const n of [4, 5, 9]) update(n, '', false);
+  update(10, 'GOOD', true);
+  const text = container.querySelector('.kf-combo-tier span')!.firstChild;
+  update(19, 'GOOD', true);
+  expect(container.querySelector('.kf-combo-tier span')!.firstChild).toBe(text);
+  update(20, 'PERFECT', true);
+  update(35, 'PERFECT', true);
+  rerender(tree('paused'));
+  update(35, 'PERFECT', false);
+  rerender(tree('playing'));
+  update(35, 'PERFECT', false);
+  update(0, '', false);
+  update(10, 'GOOD', true);
+  rerender(tree('playing', 'remount'));
+  update(10, 'GOOD', false);
+  media('(prefers-reduced-motion: reduce)', true);
+  update(20, 'PERFECT', false);
+});
+
+it.each([1, 0.5, 0])('releases blind glyph at opacity %s and bursts at the input pose', opacity => {
+  const { renderer, pool, feedback, keys, container } = setup(36);
+  const f = frame([note('blind', 'KeyF', { opacity, isBlind: true, yU: 0 })], 'blind');
+  renderer.render(f);
+  keys.render(f);
+  const cap = pool.querySelector<HTMLElement>('[data-note-id]')!;
+  expect(container.querySelector('[data-target]')).toBeNull();
+  expect(Number(cap.style.opacity)).toBe(opacity);
+  renderer.onFeedback({ ...judgment('hit', true, 'blind'), yU: 1.125, opacityAtHit: opacity });
+  expect(pool.querySelector('[data-note-id]')).toBeNull();
+  expect(cap.style.visibility).toBe('hidden');
+  const active = feedback.querySelectorAll<HTMLElement>('[data-active]');
+  expect(active).toHaveLength(1);
+  expect(active[0]!.style.transform).toBe(`translate3d(${getKeyVisualLeftU(getKeyDef('KeyF')!.xU)*36}px, 40.5px, 0)`);
 });

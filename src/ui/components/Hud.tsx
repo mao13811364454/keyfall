@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
-import type { GamePhase, HudSnapshot, RoundResult } from '../../contracts';
+import type { ComboTier, GamePhase, HudSnapshot, RoundResult } from '../../contracts';
 import { copy, percent } from '../copy';
+import { numericToken } from '../../styles/numericToken';
 import { Icon } from '../icons';
 
 export interface HudController {
@@ -9,18 +10,31 @@ export interface HudController {
 export function Hud({
   title,
   snapshot,
+  phase = 'playing',
   ref,
 }: {
   title: string;
   snapshot?: HudSnapshot;
+  phase?: GamePhase;
   ref?: Ref<HudController>;
 }) {
   const nodes = useRef<Record<string, HTMLElement | null>>({});
-  const pulseDuration = useRef(140);
+  const pulseDuration = useRef(0);
+  const history = useRef({ initialized: false, tier: 'none' as ComboTier });
+  const motion = useRef<MediaQueryList | undefined>(undefined);
+  const playing = useRef(false);
   useLayoutEffect(() => {
-    pulseDuration.current =
-      parseFloat(getComputedStyle(nodes.current.multiplier!).getPropertyValue('--kf-dur-fast')) || 140;
+    pulseDuration.current = numericToken(getComputedStyle(document.documentElement), '--kf-dur-fast', 'ms');
+    motion.current = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const cancel = () => nodes.current.tier?.removeAttribute('data-enter');
+    motion.current?.addEventListener('change', cancel);
+    return () => motion.current?.removeEventListener('change', cancel);
   }, []);
+  useLayoutEffect(() => {
+    playing.current = phase === 'playing';
+    history.current.initialized = false;
+    nodes.current.tier?.removeAttribute('data-enter');
+  }, [phase]);
   const cache = useRef(new Map<string, string>());
   const bind = (name: string) => (el: HTMLElement | null) => {
     nodes.current[name] = el;
@@ -40,8 +54,19 @@ export function Hud({
     );
     write('score', String(hud.score));
     write('combo', hud.combo >= 5 ? String(hud.combo) : '');
+    const prev = history.current;
+    if (!prev.initialized || prev.tier !== hud.comboTier) {
+      const tier = nodes.current.tier!;
+      const rising = hud.comboTier !== 'none' && (prev.tier === 'none' || hud.comboTier === 'perfect');
+      tier.toggleAttribute('data-enter', playing.current && prev.initialized && rising && !motion.current?.matches);
+      tier.dataset.tier = hud.comboTier;
+      write('tierLabel', hud.comboTier === 'none' ? '' : copy[hud.comboTier]);
+      prev.tier = hud.comboTier;
+      prev.initialized = playing.current;
+    }
     const multiplier = '×' + hud.multiplier;
-    if (cache.current.has('multiplier') && cache.current.get('multiplier') !== multiplier) {
+    const oldMultiplier = cache.current.get('multiplier');
+    if (!motion.current?.matches && oldMultiplier && oldMultiplier !== multiplier) {
       nodes.current.multiplier!.animate?.(
         [{ transform: 'scale(var(--kf-multiplier-pulse-scale))' }, { transform: 'none' }],
         { duration: pulseDuration.current },
@@ -58,7 +83,7 @@ export function Hud({
   useImperativeHandle(ref, () => ({ render }), []);
   useLayoutEffect(() => {
     if (snapshot) render(snapshot);
-  }, [snapshot]);
+  }, [snapshot, phase]);
   return (
     <div className="kf-hud">
       <div className="kf-progress">
@@ -77,7 +102,12 @@ export function Hud({
           <span className="kf-factor" ref={bind('multiplier')} />
         </div>
       </div>
-      <div className="kf-combo" aria-label={copy.combo} ref={bind('combo')} />
+      <div className="kf-combo" aria-label={copy.combo}>
+        <div className="kf-combo-number" ref={bind('combo')} />
+        <div className="kf-combo-tier" ref={bind('tier')} data-reserve={copy.perfect}>
+          <span ref={bind('tierLabel')} />
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import { getKeyDef, type ResolvedOsMode } from '../../contracts';
+import { copy } from '../copy';
 import { HomingPrompt, type HeldHoming } from './HomingPrompt';
 
 export interface ReadyPromptProps {
@@ -34,6 +35,7 @@ export function ReadyPrompt({
     >
       <h2>{title}</h2>
       <p>{summary}</p>
+      <p>{copy.instructions}</p>
       <div className="kf-pool-preview">
         {pool.map((code) => {
           const key = getKeyDef(code);

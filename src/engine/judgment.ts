@@ -1,15 +1,14 @@
 import {
-  GOOD_WINDOW_MS, MASTERY_ACCURACY_THRESHOLD, MISS_TIMEOUT_MS, PERFECT_BADGE_ACCURACY_THRESHOLD,
-  PERFECT_WINDOW_MS, SPEED_ROUND_DURATION_MS, WRONG_KEY_ATTRIBUTION_WINDOW_MS,
-  type ChartNote, type FeedbackEvent, type GeneratedChart, type JudgmentKind, type Multiplier,
-  type RoundConfig, type RoundKeyStatDelta, type RoundRecordInput,
+  COMBO_MILESTONE_STEP, COMBO_TIER_GOOD, COMBO_TIER_PERFECT, HIT_BASE_SCORE,
+  MASTERY_ACCURACY_THRESHOLD, PERFECT_BADGE_ACCURACY_THRESHOLD, SPEED_ROUND_DURATION_MS,
+  type ChartNote, type ComboTier, type FeedbackEvent, type GeneratedChart, type JudgmentKind,
+  type Multiplier, type RoundConfig, type RoundKeyStatDelta, type RoundRecordInput,
 } from '../contracts';
+import { computeNoteVisual } from './physics';
 
-export function judgeTiming(deltaMs: number): JudgmentKind {
-  const error = Math.abs(deltaMs);
-  if (error <= PERFECT_WINDOW_MS) return 'perfect';
-  if (error <= GOOD_WINDOW_MS) return 'good';
-  return 'miss';
+export function comboTier(combo: number): ComboTier {
+  if (combo >= COMBO_TIER_PERFECT) return 'perfect';
+  return combo >= COMBO_TIER_GOOD ? 'good' : 'none';
 }
 
 export function comboMultiplier(combo: number): Multiplier {
@@ -22,8 +21,9 @@ export class Judgment {
   score = 0;
   combo = 0;
   maxCombo = 0;
-  perfects = 0;
-  goods = 0;
+  hits = 0;
+  private sumReactionMs = 0;
+  readonly maxTravelMs: number;
   misses = 0;
   wrongKeyPresses = 0;
   private readonly resolved = new Set<string>();
@@ -31,7 +31,9 @@ export class Judgment {
   private readonly deltas: Record<string, RoundKeyStatDelta> = {};
   private firstPending = 0;
 
-  constructor(private readonly chart: GeneratedChart, private readonly emit: (event: FeedbackEvent) => void) {}
+  constructor(private readonly chart: GeneratedChart, private readonly emit: (event: FeedbackEvent) => void) {
+    this.maxTravelMs = chart.notes.reduce((max, note) => Math.max(max, note.travelDurationMs), 0);
+  }
 
   get judged() { return this.resolved.size; }
 
@@ -43,7 +45,7 @@ export class Judgment {
   }
 
   private delta(code: string) {
-    return this.deltas[code] ??= { attempts: 0, hits: 0, perfects: 0, absErrorsMs: [] };
+    return this.deltas[code] ??= { attempts: 0, hits: 0, reactionTimesMs: [] };
   }
 
   private resolve(note: ChartNote, kind: JudgmentKind, nowMs: number) {
@@ -53,25 +55,30 @@ export class Judgment {
     }
     const delta = this.delta(note.code);
     delta.attempts++;
-    const deltaMs = kind === 'miss' ? null : nowMs - note.hitTimeMs;
-    if (deltaMs === null) {
+    const { yU, opacity } = computeNoteVisual(note, kind === 'miss' ? note.hitTimeMs : nowMs);
+    const event = { type: 'judgment' as const, noteId: note.id, code: note.code, isBlind: note.isBlind,
+      yU, opacityAtHit: opacity, travelDurationMs: note.travelDurationMs, atMs: nowMs };
+    if (kind === 'miss') {
       this.misses++;
       this.combo = 0;
-    } else {
-      delta.hits++;
-      delta.absErrorsMs.push(Math.abs(deltaMs));
-      if (kind === 'perfect') { this.perfects++; delta.perfects++; }
-      else this.goods++;
-      this.combo++;
-      this.maxCombo = Math.max(this.maxCombo, this.combo);
-      this.score += (kind === 'perfect' ? 100 : 60) * comboMultiplier(this.combo);
+      this.emit({ ...event, kind, reactionMs: null, comboAfter: 0, comboTier: 'none', milestone: null });
+      return;
     }
-    this.emit({ type: 'judgment', kind, noteId: note.id, code: note.code, isBlind: note.isBlind, atMs: nowMs, deltaMs });
+    const reactionMs = nowMs - note.spawnTimeMs;
+    this.hits++;
+    this.sumReactionMs += reactionMs;
+    delta.hits++;
+    delta.reactionTimesMs.push(reactionMs);
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += HIT_BASE_SCORE * comboMultiplier(this.combo);
+    this.emit({ ...event, kind, reactionMs, comboAfter: this.combo, comboTier: comboTier(this.combo),
+      milestone: this.combo % COMBO_MILESTONE_STEP === 0 ? this.combo : null });
   }
 
   expire(nowMs: number, finish = false) {
     for (const note of this.pending()) {
-      if (!finish && nowMs - note.hitTimeMs <= MISS_TIMEOUT_MS) break;
+      if (!finish && nowMs < note.hitTimeMs) break;
       this.resolve(note, 'miss', nowMs);
     }
   }
@@ -79,20 +86,18 @@ export class Judgment {
   press(code: string, nowMs: number) {
     let target: ChartNote | undefined;
     for (const note of this.pending()) {
-      if (note.spawnTimeMs > nowMs) continue;
+      if (note.hitTimeMs - this.maxTravelMs > nowMs) break;
+      if (note.spawnTimeMs > nowMs || nowMs >= note.hitTimeMs) continue;
       target ??= note;
-      if (note.hitTimeMs - nowMs > GOOD_WINDOW_MS) break;
-      if (note.code !== code) continue;
-      const kind = judgeTiming(nowMs - note.hitTimeMs);
-      if (kind !== 'miss') {
-        this.resolve(note, kind, nowMs);
+      if (note.code === code) {
+        this.resolve(note, 'hit', nowMs);
         return;
       }
     }
     this.wrongKeyPresses++;
     this.combo = 0;
     let attributedTargetCode: string | null = null;
-    if (target && Math.abs(nowMs - target.hitTimeMs) <= WRONG_KEY_ATTRIBUTION_WINDOW_MS && !this.attributed.has(target.id)) {
+    if (target && !this.attributed.has(target.id)) {
       this.attributed.add(target.id);
       this.delta(target.code).attempts++;
       attributedTargetCode = target.code;
@@ -102,7 +107,7 @@ export class Judgment {
 
   record(config: RoundConfig, finishMs: number, recordedAt: string): RoundRecordInput {
     const notesTotal = this.chart.notes.length;
-    const hits = this.perfects + this.goods;
+    const { hits } = this;
     const attempts = hits + this.misses + this.wrongKeyPresses;
     const accuracy = attempts ? hits / attempts : 0;
     const speed = config.mode === 'speed';
@@ -112,7 +117,7 @@ export class Judgment {
     return {
       mode: config.mode, stageOrLevel: speed ? config.speedLevel : config.stage,
       stageSpeed: speed ? null : config.stageSpeed, recordedAt, score: this.score, maxCombo: this.maxCombo,
-      notesTotal, perfects: this.perfects, goods: this.goods, misses: this.misses,
+      notesTotal, hits, avgReactionMs: hits ? Math.round(this.sumReactionMs / hits) : null, misses: this.misses,
       wrongKeyPresses: this.wrongKeyPresses, accuracy, kpm: Math.round(hits / activeMs * 60_000),
       badge: perfect ? 'perfect' : accuracy >= MASTERY_ACCURACY_THRESHOLD ? 'mastered' : null,
       keyDeltas: this.deltas,

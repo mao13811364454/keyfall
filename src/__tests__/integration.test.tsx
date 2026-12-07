@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { soundEngine } from '../audio';
-import { LEDGER_STORAGE_KEY } from '../contracts';
+import { getKeyDef, LEDGER_STORAGE_KEY, SPEED_CORE_CODES, SPEED_PUNCTUATION_CODES, STAGE_KEY_POOLS } from '../contracts';
 import { GameEngine, generateChart } from '../engine';
 import { config } from '../engine/__tests__/fixtures';
 import { loadLedger } from '../storage';
@@ -99,17 +99,17 @@ describe('完整对局', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const chart = generateChart(config, 0.5 * 2 ** 32);
     const note = chart.notes.find((n) => n.code === 'KeyF')!;
-    const perfect = vi.spyOn(soundEngine, 'playPerfect');
+    const hits = vi.spyOn(soundEngine, 'playHit');
     const finishSound = vi.spyOn(soundEngine, 'playFinish');
     const view = mount();
     phase('ready');
     expect(screen.getByRole('heading', { name: '第 1 关 · 基准大本营' })).toBeTruthy();
     home();
     phase('playing');
-    advance(note.hitTimeMs);
+    advance(note.hitTimeMs - 1);
     key('KeyF', { key: 'Process', isComposing: true });
-    expect(document.querySelector('[data-judgment="perfect"]')).toBeTruthy();
-    expect(perfect).toHaveBeenCalledWith(1);
+    expect(document.querySelector('[data-kf-feedback-layer] [data-active]')).toBeTruthy();
+    expect(hits).toHaveBeenCalledWith(1);
     advance(0);
     const afterHit = document.querySelector('.kf-hud-progress')!.textContent;
     expect(afterHit).toBe(chart.notes.indexOf(note) + 1 + ' / 60');
@@ -130,7 +130,7 @@ describe('完整对局', () => {
     expect(view.container.querySelectorAll('[role="img"][data-level]')).toHaveLength(26);
     expect(view.container.querySelectorAll('[data-today]')).toHaveLength(14);
     expect(view.container.querySelector('[data-today="true"][data-done="true"]')).toBeTruthy();
-    expect(loadLedger().ledger.keyStats.KeyF?.perfects).toBe(1);
+    expect(loadLedger().ledger.keyStats.KeyF?.hits).toBe(1);
     expect(loadLedger().ledger.totalRounds).toBe(1);
     home();
     phase('finished');
@@ -146,6 +146,76 @@ describe('完整对局', () => {
     click(copy.nextStage);
     phase('ready');
     expect(loadLedger().ledger.preferences.lastStage).toBe(2);
+  });
+
+  it.each([null, 0, 247])('实局从生成到结算，平均反应为 %s', (reactionMs) => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const first = generateChart(config, 0.5 * 2 ** 32).notes[0]!;
+    mount();
+    home();
+    if (reactionMs !== null) {
+      advance(first.spawnTimeMs + reactionMs);
+      key(first.code);
+      release(first.code);
+      const flower = document.querySelector<HTMLElement>('[data-kf-feedback-layer] [data-active]')!;
+      expect(flower).toBeTruthy();
+      if (reactionMs === 0) {
+        const u = parseFloat(document.querySelector<HTMLElement>('[data-kf-stage]')!.style.getPropertyValue('--u'));
+        expect(flower.style.transform).toContain(', ' + (-u) + 'px, 0)');
+      }
+    }
+    finish();
+    const stats = document.querySelector('.kf-stats')!;
+    expect(stats.children[0]!.textContent).toBe(reactionMs === null ? '命中 0' : '命中 1');
+    expect(stats.children[4]!.textContent).toBe('平均反应 ' + (reactionMs === null ? '—' : reactionMs + 'ms'));
+  });
+
+  it.each(['stages', 'speed'] as const)('在 %s 连续命中跨两档，超时断连并保存六项统计', (mode) => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const hits = vi.spyOn(soundEngine, 'playHit');
+    const miss = vi.spyOn(soundEngine, 'playSoftMiss');
+    const chart = generateChart({ ...config, mode }, 0.5 * 2 ** 32);
+    mount();
+    if (mode === 'speed') select(copy.mode, copy.speed);
+    home();
+    // A press between two animation frames must use its own timestamp.
+    for (const [i, n] of chart.notes.slice(0, 21).entries()) {
+      advance(n.hitTimeMs - now - 20);
+      now += 10;
+      key(n.code);
+      release(n.code);
+      expect(hits).toHaveBeenNthCalledWith(i + 1, i + 1);
+      advance(0);
+      expect(document.querySelector('.kf-combo-tier')!.textContent)
+        .toBe(i < 9 ? '' : i < 19 ? 'GOOD' : 'PERFECT');
+    }
+    advance(chart.notes[21]!.hitTimeMs - now);
+    expect(miss).toHaveBeenCalled();
+    expect(document.querySelector('.kf-combo-tier')!.textContent).toBe('');
+    finish();
+    const stats = Array.from(document.querySelectorAll('.kf-stats > span'), el => el.textContent);
+    expect(stats).toEqual(['命中 21', '错过 ' + (chart.notes.length - 21), '误触 0', '最大连击 21',
+      expect.stringMatching(/^平均反应 \d+ms$/), expect.stringMatching(/^得分 \d+$/)]);
+    expect(document.querySelectorAll('[role="img"][data-level]')).toHaveLength(26);
+  });
+
+  it('重载偏好后准备态和实键池一致，含两组独立开关', () => {
+    let view = mount();
+    const preview = () => Array.from(document.querySelectorAll('.kf-pool-preview > span'), el => el.textContent);
+    for (const stage of [3, 4, 6] as const) {
+      select(copy.stage, String(stage));
+      expect(preview()).toEqual(STAGE_KEY_POOLS[stage].codes.map(c => getKeyDef(c)!.label.win));
+    }
+    select(copy.mode, copy.speed);
+    for (const [punctuation, space] of [[false, false], [true, false], [false, true], [true, true]]) {
+      for (const [label, value] of [[copy.includePunctuation, punctuation], [copy.includeSpace, space]] as const)
+        if (button(label).getAttribute('aria-pressed') !== String(value)) click(label);
+      view.unmount();
+      view = mount();
+      const allowed = [...SPEED_CORE_CODES, ...(punctuation ? SPEED_PUNCTUATION_CODES : []), ...(space ? ['Space'] : [])];
+      expect(preview()).toEqual(allowed.map(c => getKeyDef(c)!.label.win));
+      expect(loadLedger().ledger.preferences).toMatchObject({ speedIncludePunctuation: punctuation, speedIncludeSpace: space });
+    }
   });
 
   it('每项配置在 playing 切换都回准备态，偏好立即生效，放弃不入账', () => {
@@ -165,8 +235,8 @@ describe('完整对局', () => {
       () => select(copy.pace, copy.fast),
       () => select(copy.mode, copy.speed),
       () => select(copy.level, '9'),
-      () => click(copy.comma),
-      () => click(copy.space),
+      () => click(copy.includePunctuation),
+      () => click(copy.includeSpace),
     ]) {
       change();
       phase('ready');
@@ -191,7 +261,7 @@ describe('完整对局', () => {
       lastSpeedLevel: 9,
       lastStageSpeed: 'fast',
       speedIncludeSpace: true,
-      speedIncludeCommaPeriod: true,
+      speedIncludePunctuation: true,
       osMode: 'mac',
       theme: 'dark',
       muted: true,

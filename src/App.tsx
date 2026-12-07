@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import {
   SPEED_CORE_CODES,
-  SPEED_COMMA_PERIOD_CODES,
+  SPEED_PUNCTUATION_CODES,
   STAGE_KEY_POOLS,
   STAGE_SPEED_PARAMS,
   STAGE_6_FAST_BEAT_MS,
@@ -44,10 +44,10 @@ export default function App() {
         ? STAGE_KEY_POOLS[prefs.lastStage].codes
         : [
             ...SPEED_CORE_CODES,
-            ...(prefs.speedIncludeCommaPeriod ? SPEED_COMMA_PERIOD_CODES : []),
+            ...(prefs.speedIncludePunctuation ? SPEED_PUNCTUATION_CODES : []),
             ...(prefs.speedIncludeSpace ? ['Space'] : []),
           ],
-    [stages, prefs.lastStage, prefs.speedIncludeCommaPeriod, prefs.speedIncludeSpace],
+    [stages, prefs.lastStage, prefs.speedIncludePunctuation, prefs.speedIncludeSpace],
   );
   const beat =
     prefs.lastStage === 6 && prefs.lastStageSpeed === 'fast'
@@ -93,8 +93,8 @@ export default function App() {
             onSelectStage={(v) => preference({ lastStage: v }, true)}
             onSelectStageSpeed={(v) => preference({ lastStageSpeed: v }, true)}
             onSelectSpeedLevel={(v) => preference({ lastSpeedLevel: v }, true)}
-            onToggleCommaPeriod={() =>
-              preference({ speedIncludeCommaPeriod: !prefs.speedIncludeCommaPeriod }, true)
+            onTogglePunctuation={() =>
+              preference({ speedIncludePunctuation: !prefs.speedIncludePunctuation }, true)
             }
             onToggleSpace={() => preference({ speedIncludeSpace: !prefs.speedIncludeSpace }, true)}
             onSetOsMode={(v) => preference({ osMode: v })}

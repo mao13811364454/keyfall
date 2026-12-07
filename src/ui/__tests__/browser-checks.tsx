@@ -2,7 +2,7 @@ import { createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { getKeyDef, getRowTopYU, type HudSnapshot, type RenderNote } from '../../contracts';
-import { copy, StageLayout, Runway, RunwayRenderer, KeyboardView, type KeyboardController } from '../index';
+import { Hud, type HudController, copy, StageLayout, Runway, RunwayRenderer, KeyboardView, type KeyboardController } from '../index';
 
 const report = document.getElementById('report')!;
 const viewport = document.querySelector('iframe')!;
@@ -12,6 +12,7 @@ const keyboard = createRef<KeyboardController>();
 const hud: HudSnapshot = {
   score: 0,
   combo: 0,
+  comboTier: 'none',
   multiplier: 1,
   notesTotal: 60,
   notesJudged: 0,
@@ -94,7 +95,7 @@ function checkGeometry() {
   scene(50);
   for (const code of ['KeyF', 'Enter', 'Space']) {
     draw(code);
-    const centers = [key(code), cap(), cap().previousElementSibling!].map((el) => {
+    const centers = [key(code), cap()].map((el) => {
       const rect = el.getBoundingClientRect();
       return rect.left + rect.width / 2;
     });
@@ -106,16 +107,20 @@ function checkGeometry() {
 function checkReuse() {
   draw('KeyF');
   const slot = cap();
-  const guide = slot.previousElementSibling!;
+  const pool = slot.parentElement!;
+  check([...pool.querySelectorAll('*')].every(el => el.matches('[data-span][data-finger]')), 'unexpected element in note pool');
+  const changes = new MutationObserver(() => {});
+  changes.observe(pool, { subtree: true, childList: true });
   check(key('KeyF').dataset.target === 'true', 'primary');
   const hit = {
     type: 'judgment',
-    kind: 'perfect',
+    kind: 'hit',
     noteId: 'KeyF',
     code: 'KeyF',
     isBlind: false,
     atMs: 0,
-    deltaMs: null,
+    yU: 2, opacityAtHit: 1, travelDurationMs: 1000, reactionMs: 300,
+    comboAfter: 1, comboTier: 'none', milestone: null,
   } as const;
   renderer.current!.onFeedback(hit);
   keyboard.current!.onFeedback(hit);
@@ -123,18 +128,18 @@ function checkReuse() {
     draw('KeyF', { id: 'blind', isBlind: true, opacity });
     check(cap() === slot && !key('KeyF').dataset.target, 'slot reuse');
     near(Number(getComputedStyle(slot).opacity), opacity, 0.00001);
-    near(Number(getComputedStyle(guide).opacity), opacity / 10, 0.00001);
-    for (const el of [slot, guide])
-      check(getComputedStyle(el).visibility === (opacity ? 'visible' : 'hidden'), 'visibility');
+    check(getComputedStyle(slot).visibility === (opacity ? 'visible' : 'hidden'), 'visibility');
   }
   const layer = document.querySelector('#fixture [data-kf-feedback-layer]')!;
-  const ghosts = layer.querySelectorAll('[data-kind]').length;
+  const active = layer.querySelectorAll('[data-active]').length;
   draw('KeyF', { id: 'blind', isBlind: true, opacity: 0, status: 'missed' });
-  renderer.current!.onFeedback({ ...hit, kind: 'miss', noteId: 'blind', isBlind: true });
+  renderer.current!.onFeedback({ ...hit, kind: 'miss', reactionMs: null, opacityAtHit: 0, comboAfter: 0, noteId: 'blind', isBlind: true });
   check(
-    layer.querySelectorAll('[data-kind]').length === ghosts && getComputedStyle(slot).visibility === 'hidden',
+    layer.querySelectorAll('[data-active]').length === active && getComputedStyle(slot).visibility === 'hidden',
     'miss',
   );
+  check(changes.takeRecords().length === 0, 'note pool child list changed');
+  changes.disconnect();
   log('C11/D14 PASS');
 }
 function checkMotion() {
@@ -147,26 +152,86 @@ function checkMotion() {
   check(getComputedStyle(cap()).transform !== before, 'falling');
   renderer.current!.onFeedback({
     type: 'judgment',
-    kind: 'perfect',
+    kind: 'hit',
     noteId: 'KeyF',
     code: 'KeyF',
     isBlind: false,
     atMs: 0,
-    deltaMs: null,
+    yU: 2, opacityAtHit: 1, travelDurationMs: 1000, reactionMs: 300,
+    comboAfter: 1, comboTier: 'none', milestone: null,
   });
   const layer = document.querySelector('#fixture [data-kf-feedback-layer]')!;
-  for (const el of [
-    layer.querySelector('[data-kind="perfect"]:last-of-type') ??
-      layer.querySelector('[data-kind="perfect"]')!,
-    layer.lastElementChild!,
-  ]) {
-    const animation = el.getAnimations()[0]!;
-    animation.pause();
-    animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
-    const transform = getComputedStyle(el).transform;
-    check(transform === 'none' || new DOMMatrix(transform).isIdentity, 'motion ' + transform);
-  }
+  const flower = layer.querySelector('[data-active]:last-of-type') ?? [...layer.querySelectorAll('[data-active]')].at(-1)!;
+  const animations = flower.getAnimations({ subtree: true });
+  check(animations.length === 1 && animations[0]!.effect!.getTiming().duration === 120, 'one reduced flash');
+  for (const el of flower.children) check(getComputedStyle(el).transform === 'none', 'static surface');
   log('H26 reduced motion PASS');
+}
+function checkHud() {
+  const controller = createRef<HudController>();
+  function luminance(rgb: number[]) {
+    const [r, g, b] = rgb.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return r! * 0.2126 + g! * 0.7152 + b! * 0.0722;
+  }
+  // All HUD backgrounds are solid or transparent. Check the actual stack and visible text.
+  function contrast(el: HTMLElement) {
+    const layers: CSSStyleDeclaration[] = [];
+    for (let ancestor: HTMLElement | null = el; ancestor; ancestor = ancestor.parentElement) {
+      const css = getComputedStyle(ancestor);
+      check(css.opacity === '1', 'HUD text opacity: ' + css.opacity);
+      layers.unshift(css);
+    }
+    let bg = [255, 255, 255];
+    for (const css of layers) {
+      const rgba = css.backgroundColor.match(/[\d.]+/g)!.map(Number);
+      const alpha = rgba[3] ?? 1;
+      bg = bg.map((channel, i) => alpha * rgba[i]! + (1 - alpha) * channel);
+    }
+    const fg = getComputedStyle(el).color.match(/[\d.]+/g)!.map(Number);
+    const a = luminance(fg) + 0.05, b = luminance(bg) + 0.05;
+    return Math.max(a, b) / Math.min(a, b);
+  }
+  for (const theme of ['light', 'dark']) {
+    document.documentElement.dataset.theme = theme;
+    for (let u = 34; u <= 60; u++) {
+      flushSync(() => root.render(
+        <StageLayout unitPx={u}>
+          <KeyboardView resolvedOs="mac" phase="playing" pool={['KeyF']} />
+          <Hud title="测试" ref={controller} />
+        </StageLayout>,
+      ));
+      const hudRoot = document.querySelector<HTMLElement>('#fixture .kf-hud')!;
+      const number = hudRoot.querySelector<HTMLElement>('.kf-combo-number')!;
+      const tier = hudRoot.querySelector<HTMLElement>('.kf-combo-tier')!;
+      const fontSize = getComputedStyle(number).fontSize;
+      check(getComputedStyle(tier).fontSize === fontSize, 'tier font size at u=' + u);
+      const plate = document.querySelector<HTMLElement>('#fixture .kf-plate')!;
+      const plateTop = plate.getBoundingClientRect().top - parseFloat(getComputedStyle(plate).outlineWidth);
+      const topRow = hudRoot.querySelector('.kf-hud-row')!;
+      let previous = '';
+      let minContrast = Infinity;
+      for (const combo of [4, 5, 9, 10, 19, 20, 35, 0, 10]) {
+        controller.current!.render({ ...hud, combo, comboTier: combo >= 20 ? 'perfect' : combo >= 10 ? 'good' : 'none', blindPhase: 'full' });
+        const rows = [number, tier].map(el => {
+          const rect = el.getBoundingClientRect();
+          check(rect.height > 0 && rect.width > 0, 'empty HUD row');
+          return rect.toJSON();
+        });
+        near(rows[0]!.height, rows[1]!.height, 0);
+        check(rows[0]!.top > topRow.getBoundingClientRect().bottom && rows[1]!.bottom < plateTop, 'HUD overlap at u=' + u);
+        const bounds = JSON.stringify(rows);
+        check(!previous || bounds === previous, 'HUD moved at combo ' + combo);
+        previous = bounds;
+        for (const el of hudRoot.querySelectorAll<HTMLElement>('*')) {
+          if (!Array.from(el.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
+          minContrast = Math.min(minContrast, contrast(el));
+        }
+      }
+      check(minContrast >= 4.5, 'HUD contrast ' + minContrast);
+      if (u === 36 || u === 56)
+        log('HUD ' + theme + ' u=' + u + ' font=' + fontSize + ' displacement=0px min contrast=' + minContrast.toFixed(4));
+    }
+  }
 }
 async function viewports() {
   for (let i = 0; i < 120 && !viewport.contentDocument?.querySelector('[data-kf-stage]'); i++) await tick();
@@ -177,7 +242,9 @@ async function viewports() {
     [1440, 900],
     [1920, 1080],
     [2560, 1440],
+    [1024, 700],
     [900, 700],
+    [768, 700],
     [768, 522],
   ] as const) {
     viewport.width = String(w);
@@ -232,19 +299,17 @@ async function checkPreviewAnimation() {
   settings.querySelector('button')!.click();
   await until(() => !!doc.querySelector('[data-note-id="normal"]'), 'normal');
   const slot = doc.querySelector<HTMLElement>('[data-note-id="normal"]')!;
-  const guide = slot.previousElementSibling as HTMLElement;
-  await until(() => !!doc.querySelector('[data-judgment="perfect"]'), 'hit');
+  await until(() => !!doc.querySelector('[data-kf-feedback-layer] [data-active]'), 'hit');
   check(slot.style.visibility === 'hidden' && !doc.querySelector('[data-target="true"]'), 'recycle');
   for (const opacity of [1, 0.5, 0]) {
     await until(
       () => slot.dataset.noteId === 'blind' && Number(slot.style.opacity) === opacity,
       'blind ' + opacity,
     );
-    near(Number(guide.style.opacity), opacity / 10);
     check(!doc.querySelector('[data-target="true"]'), 'blind target');
   }
-  await until(() => !!doc.querySelector('[data-judgment="miss"]'), 'miss');
-  check(slot.style.visibility === 'hidden' && guide.style.visibility === 'hidden', 'miss flash');
+  await until(() => !slot.dataset.noteId, 'miss');
+  check(slot.style.visibility === 'hidden', 'miss flash');
   check(!doc.querySelector('[data-kf-feedback-layer] [data-kind]'), 'blind ghost');
   log('Preview 15 / C11 PASS');
 }
@@ -253,6 +318,7 @@ async function run() {
   checkGeometry();
   checkReuse();
   checkMotion();
+  checkHud();
   root.unmount();
   await viewports();
   await checkPreviewAnimation();

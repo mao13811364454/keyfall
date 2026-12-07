@@ -12,7 +12,7 @@ import {
   SAME_FINGER_CROSS_ROW_GAP_MS,
   SAME_FINGER_GAP_MS,
   SPAWN_Y_U,
-  SPEED_COMMA_PERIOD_CODES,
+  SPEED_PUNCTUATION_CODES,
   SPEED_CORE_CODES,
   SPEED_SPACE_CODE,
   STAGE_KEY_POOLS,
@@ -283,6 +283,10 @@ describe('60% ANSI 61 键布局与共享几何契约', () => {
   });
 
   it('STAGE_KEY_POOLS[1] 挂载冻结字段 anchorCodes/extendedCodes，且全部可下落键池与 DECOR_KEY_CODES 零交集', () => {
+    expect(SPEED_PUNCTUATION_CODES).toEqual(['Comma', 'Period', 'Semicolon', 'Slash']);
+    expect(STAGE_KEY_POOLS[3].codes).toEqual(['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'Space']);
+    expect(STAGE_KEY_POOLS[4].codes).toEqual([...SPEED_CORE_CODES, ...SPEED_PUNCTUATION_CODES, 'Space']);
+    expect(STAGE_KEY_POOLS[6].codes).toEqual(['Semicolon', 'Quote', 'Slash', 'Minus', 'Equal', 'BracketLeft', 'BracketRight']);
     const stage1 = STAGE_KEY_POOLS[1];
     expect(stage1.anchorCodes).toEqual([
       'KeyA',
@@ -319,7 +323,7 @@ describe('60% ANSI 61 键布局与共享几何契约', () => {
       ...stage1.anchorCodes,
       ...stage1.extendedCodes,
       ...SPEED_CORE_CODES,
-      ...SPEED_COMMA_PERIOD_CODES,
+      ...SPEED_PUNCTUATION_CODES,
       SPEED_SPACE_CODE,
     ]);
     for (const stage of [1, 2, 3, 4, 5, 6] as StageId[]) {
@@ -395,10 +399,10 @@ describe('60% ANSI 61 键布局与共享几何契约', () => {
     expect(getRowDropDistanceU(0)).toBeCloseTo(6.80, 9);
     expect(getRowDropDistanceU(4)).toBeCloseTo(11.28, 9);
 
-    // 最深行 Space (Row 4) 下落进度 p = 0.50 时键帽底边 = SPAWN_Y_U + 0.5 * drop + 1.0 = 5.64u < 5.68u
-    const spaceHalfBottomU = SPAWN_Y_U + 0.5 * getRowDropDistanceU(4) + 1.0;
-    expect(spaceHalfBottomU).toBeCloseTo(5.64, 9);
-    expect(spaceHalfBottomU).toBeLessThan(5.68);
+    // 最深行 Space (Row 4) 下落进度 p = 0.30 时键帽底边 = SPAWN_Y_U + 0.3 * drop + 1.0 = 3.384u < 5.68u
+    const spaceFadeEndBottomU = SPAWN_Y_U + 0.3 * getRowDropDistanceU(4) + 1.0;
+    expect(spaceFadeEndBottomU).toBeCloseTo(3.384, 9);
+    expect(spaceFadeEndBottomU).toBeLessThan(5.68);
 
     expect(getSameFingerGapMs(2, 2)).toBe(SAME_FINGER_GAP_MS);
     expect(getSameFingerGapMs(1, 2)).toBe(SAME_FINGER_CROSS_ROW_GAP_MS);

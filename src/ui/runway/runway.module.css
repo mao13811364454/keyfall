@@ -18,12 +18,8 @@
 .feedback {
   z-index: var(--kf-z-feedback);
 }
-.note,
-.guide {
+.note {
   contain: layout style;
-}
-.note,
-.ghost {
   position: absolute;
   top: 0;
   left: 0;
@@ -55,57 +51,36 @@
 .runway [data-span]:not([data-span='1']) {
   font-size: var(--kf-legend-wide-size);
 }
-.guide {
+.flower {
   position: absolute;
-  left: 0;
   top: 0;
-  width: var(--kf-guide-w);
-  height: var(--kf-guide-max-h);
-  transform-origin: 50% 0;
-  background: linear-gradient(to bottom, transparent, var(--kf-guide-color));
-  z-index: var(--kf-z-guide);
-  will-change: transform, opacity;
+  left: 0;
+  height: var(--kf-key-height);
+  box-sizing: border-box;
+  border-radius: var(--kf-key-radius);
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
+  will-change: transform;
+  visibility: hidden;
 }
-.ghost {
-  animation: vanish var(--kf-dur-hit-ghost) var(--kf-ease-out) forwards;
+.flower[data-active] {
+  visibility: visible;
 }
-.ghost[data-kind='perfect'] {
-  animation-name: ghost;
-}
-.judge {
+.dot, .glow {
   position: absolute;
+  opacity: 0;
+}
+.dot {
+  top: 50%;
+  left: 50%;
+  translate: var(--kf-center-offset) var(--kf-center-offset);
+  width: var(--kf-firework-dot-size);
+  height: var(--kf-firework-dot-size);
   border-radius: var(--kf-radius-pill);
-  border: 1px solid var(--kf-judge-pill-border);
-  background: var(--kf-judge-pill-bg);
-  padding: var(--kf-space-0-5) var(--kf-space-2);
-  font-size: var(--kf-judge-size);
-  white-space: nowrap;
-  translate: var(--kf-center-offset) var(--kf-judge-offset-neg);
-  animation: judge var(--kf-dur-judge) var(--kf-ease-out) forwards;
 }
-.judge[data-judgment='perfect'] {
-  color: var(--kf-judge-perfect);
-}
-.judge[data-judgment='good'] {
-  color: var(--kf-judge-good);
-}
-.judge[data-judgment='miss'] {
-  color: var(--kf-judge-miss);
-}
-@keyframes ghost {
-  to {
-    transform: scale(var(--kf-hit-ghost-scale));
-    opacity: 0;
-  }
-}
-@keyframes vanish {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes judge {
-  to {
-    transform: translateY(var(--kf-judge-rise-neg));
-    opacity: 0;
-  }
+.glow {
+  inset: 0;
+  background: var(--kf-firework-reduced-bg);
 }

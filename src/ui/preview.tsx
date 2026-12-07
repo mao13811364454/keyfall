@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   SPEED_CORE_CODES,
-  SPEED_COMMA_PERIOD_CODES,
+  SPEED_PUNCTUATION_CODES,
   STAGE_KEY_POOLS,
   STAGE_SPEED_PARAMS,
   STAGE_6_FAST_BEAT_MS,
@@ -19,6 +19,7 @@ import {
   type SpeedLevel,
   type UserPreferences,
 } from '../contracts';
+import { comboMultiplier, comboTier } from '../engine/judgment';
 import { getRecentCheckIns } from '../storage/checkIn';
 import { compute26KeyHeatmap } from '../storage/heatmap';
 import {
@@ -51,7 +52,7 @@ const initialLedger: LedgerV1 = {
     lastStage: 1,
     lastStageSpeed: 'medium',
     lastSpeedLevel: 1,
-    speedIncludeCommaPeriod: false,
+    speedIncludePunctuation: false,
     speedIncludeSpace: false,
   },
   firstRound: null,
@@ -67,6 +68,7 @@ const health = { storage: 'ok', loadedFrom: 'empty', lastSaveOk: true } as const
 const initialHud: HudSnapshot = {
   score: 0,
   combo: 0,
+  comboTier: 'none',
   multiplier: 1,
   progress: 0,
   notesJudged: 0,
@@ -103,10 +105,10 @@ function Preview() {
         ? STAGE_KEY_POOLS[prefs.lastStage].codes
         : [
             ...SPEED_CORE_CODES,
-            ...(prefs.speedIncludeCommaPeriod ? SPEED_COMMA_PERIOD_CODES : []),
+            ...(prefs.speedIncludePunctuation ? SPEED_PUNCTUATION_CODES : []),
             ...(prefs.speedIncludeSpace ? ['Space'] : []),
           ],
-    [stages, prefs.lastStage, prefs.speedIncludeCommaPeriod, prefs.speedIncludeSpace],
+    [stages, prefs.lastStage, prefs.speedIncludePunctuation, prefs.speedIncludeSpace],
   );
   function preference(changes: Partial<UserPreferences>, config = false) {
     setLedger((prev) => ({ ...prev, preferences: { ...prev.preferences, ...changes } }));
@@ -127,8 +129,8 @@ function Preview() {
     score: 6580,
     maxCombo: 38,
     notesTotal: 60,
-    perfects: 46,
-    goods: 12,
+    hits: 58,
+    avgReactionMs: 247,
     misses: 2,
     wrongKeyPresses: 0,
     accuracy: 58 / 60,
@@ -206,10 +208,14 @@ function Preview() {
             isBlind: false,
             status: 'pending',
           }));
+      const sequenceHit = state !== 'normal' && state !== 'miss';
+      const combo = single ? Number(sequenceHit) : step % 40;
       const snapshot = {
         ...initialHud,
         score: step * 100,
-        combo: step % 20,
+        combo,
+        comboTier: comboTier(combo),
+        multiplier: comboMultiplier(combo),
         progress: (step % 60) / 60,
         notesJudged: step % 60,
         remainingMs: stages ? null : (60 - (step % 60)) * 1000,
@@ -217,15 +223,21 @@ function Preview() {
       };
       const frame = { nowMs: elapsed, primaryTargetNoteId: notes[0]!.id, notes, hud: snapshot };
       if (single && step !== previousStep && (state === 'hit' || state === 'miss')) {
-        const event: FeedbackEvent = {
-          type: 'judgment',
-          kind: state === 'hit' ? 'perfect' : 'miss',
-          noteId: notes[0]!.id,
-          code: 'KeyF',
+        const current = notes[0]!;
+        const pose = {
+          type: 'judgment' as const,
+          noteId: current.id,
+          code: current.code,
           isBlind: blind,
-          deltaMs: null,
+          yU: current.yU,
+          opacityAtHit: current.opacity,
+          travelDurationMs: 800,
+          milestone: null,
           atMs: elapsed,
         };
+        const event: FeedbackEvent = state === 'hit'
+          ? { ...pose, kind: 'hit', reactionMs: elapsed % 800, comboAfter: combo, comboTier: snapshot.comboTier }
+          : { ...pose, kind: 'miss', reactionMs: null, comboAfter: 0, comboTier: 'none' };
         renderer.current?.onFeedback(event);
         keyboard.current?.onFeedback(event);
       }
@@ -255,8 +267,8 @@ function Preview() {
           onSelectStage={(v) => preference({ lastStage: v }, true)}
           onSelectStageSpeed={(v) => preference({ lastStageSpeed: v }, true)}
           onSelectSpeedLevel={(v) => preference({ lastSpeedLevel: v }, true)}
-          onToggleCommaPeriod={() =>
-            preference({ speedIncludeCommaPeriod: !prefs.speedIncludeCommaPeriod }, true)
+          onTogglePunctuation={() =>
+            preference({ speedIncludePunctuation: !prefs.speedIncludePunctuation }, true)
           }
           onToggleSpace={() => preference({ speedIncludeSpace: !prefs.speedIncludeSpace }, true)}
           onSetOsMode={(v) => preference({ osMode: v })}
@@ -281,7 +293,7 @@ function Preview() {
                   : copy.speedSummary
             }
           />
-          {phase === 'playing' && <Hud ref={hud} title={title} snapshot={initialHud} />}
+          {phase === 'playing' && <Hud ref={hud} title={title} />}
           {phase === 'paused' && (
             <PauseOverlay heldHoming={input.heldHoming} onAbortRound={() => setPhase('ready')} />
           )}

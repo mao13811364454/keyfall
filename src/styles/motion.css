@@ -1,4 +1,5 @@
 .kf-key {
+  will-change: transform;
   transition: transform var(--kf-dur-release) var(--kf-ease-out);
 }
 .kf-key[data-pressed] {
@@ -15,8 +16,7 @@
     opacity: var(--kf-full-opacity);
   }
 }
-.kf-overlay,
-.kf-blind {
+.kf-overlay {
   animation: kf-enter var(--kf-dur-base) var(--kf-ease-out);
 }
 .kf-sheet {
@@ -56,4 +56,26 @@
   to {
     opacity: 0;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kf-combo-tier[data-enter][data-tier='good'] > span {
+    animation: kf-good var(--kf-dur-fast) var(--kf-ease-out);
+  }
+  .kf-combo-tier[data-enter][data-tier='perfect'] > span {
+    animation: kf-perfect var(--kf-dur-base) var(--kf-ease-out);
+  }
+  .kf-combo-tier[data-enter][data-tier='perfect']::after {
+    animation: kf-spark var(--kf-dur-base) var(--kf-ease-out);
+  }
+}
+@keyframes kf-good {
+  from { transform: translateY(var(--kf-space-0-5)); }
+}
+@keyframes kf-perfect {
+  from { transform: scale(var(--kf-multiplier-pulse-scale)); }
+}
+@keyframes kf-spark {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }

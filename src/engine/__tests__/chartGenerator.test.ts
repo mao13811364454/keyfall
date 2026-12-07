@@ -8,7 +8,7 @@ import { generateChart, scheduleChart } from '../chartGenerator';
 
 const stage: RoundConfig = {
   mode: 'stages', stage: 1, stageSpeed: 'medium', speedLevel: 1,
-  speedIncludeCommaPeriod: false, speedIncludeSpace: false,
+  speedIncludePunctuation: false, speedIncludeSpace: false,
 };
 
 it('replays a seed and audits all pairs on 1,160 charts', () => {
@@ -23,7 +23,7 @@ it('replays a seed and audits all pairs on 1,160 charts', () => {
     for (const punctuation of [false, true]) {
       for (const space of [false, true]) {
         configs.push({ ...stage, mode: 'speed', speedLevel: lv as SpeedLevel,
-          speedIncludeCommaPeriod: punctuation, speedIncludeSpace: space });
+          speedIncludePunctuation: punctuation, speedIncludeSpace: space });
       }
     }
   }
@@ -33,11 +33,12 @@ it('replays a seed and audits all pairs on 1,160 charts', () => {
     const params = speedMode ? SPEED_LEVEL_PARAMS[config.speedLevel]
       : config.stage === 6 && config.stageSpeed === 'fast'
         ? { beatMs: 950, fallSpeedU: 3.2 } : STAGE_SPEED_PARAMS[config.stageSpeed];
-    const pool = speedMode ? [...SPEED_CORE_CODES, ...(config.speedIncludeCommaPeriod ? ['Comma', 'Period'] : []),
+    const pool = speedMode ? [...SPEED_CORE_CODES, ...(config.speedIncludePunctuation ? ['Comma', 'Period', 'Semicolon', 'Slash'] : []),
       ...(config.speedIncludeSpace ? ['Space'] : [])] : STAGE_KEY_POOLS[config.stage].codes;
     const seen = new Set<string>();
     for (let seed = 0; seed < 20; seed++) {
       const { notes, roundEndMs, leadInMs } = generateChart(config, seed);
+      expect(generateChart(config, seed)).toEqual({ notes, roundEndMs, leadInMs });
       expect(roundEndMs).toBe(speedMode ? leadInMs + 60_000 : null);
       expect(notes[0]!.hitTimeMs).toBe(leadInMs);
       if (speedMode) expect(notes.length).toBeLessThanOrEqual(143);
@@ -48,7 +49,7 @@ it('replays a seed and audits all pairs on 1,160 charts', () => {
         const kpool = !speedMode && config.stage === 1 && i < 15 ? STAGE_KEY_POOLS[1].anchorCodes : pool;
         if (!kpool.includes(b.code) || !key || key.isDecor || b.row !== key.row || b.fingerId !== key.fingerId ||
             b.isBlind !== (speedMode ? config.speedLevel === 10 : i >= 45) || b.spawnTimeMs < 300 ||
-            (speedMode && b.hitTimeMs > leadInMs + 59_810) ||
+            (speedMode && b.hitTimeMs > leadInMs + 60_000) ||
             Math.abs(b.travelDurationMs - getRowDropDistanceU(b.row) * 1000 / params.fallSpeedU) > 1e-8 ||
             Math.abs(b.hitTimeMs - b.spawnTimeMs - b.travelDurationMs) > 1e-8 ||
             (i && (notes[i-1]!.code === b.code || b.hitTimeMs - notes[i-1]!.hitTimeMs < params.beatMs - 1e-8))) {
@@ -60,7 +61,7 @@ it('replays a seed and audits all pairs on 1,160 charts', () => {
           const dt = b.hitTimeMs - a.hitTimeMs;
           const overlaps = prev.xU < key.xU + key.wU - 0.05 && key.xU < prev.xU + prev.wU - 0.05;
           const gap = getRowTopYU(a.row) - getRowTopYU(b.row) + dt / 1000 * params.fallSpeedU;
-          if ((overlaps && a.hitTimeMs + 190 > b.spawnTimeMs && gap < 1.6) ||
+          if ((overlaps && a.hitTimeMs > b.spawnTimeMs && gap < 1.6) ||
               (a.fingerId === b.fingerId && dt < (a.row === b.row ? 450 : 550))) {
             throw Error('Pair conflict ' + JSON.stringify({ config, seed, a, b }));
           }
@@ -105,18 +106,13 @@ it('rejects T to F at Lv8 even when the column gap is sufficient', () => {
     generateChart(config, 1).leadInMs).toBe(490);
 });
 
-it('delays a blocked column analytically, shifts subsequent beats, and discards an over-deadline beat', () => {
+it('delays a blocked column analytically and shifts subsequent beats', () => {
   const pool = ['Digit7', 'KeyN'];
   const notes = scheduleChart({ ...stage, stage: 4, stageSpeed: 'fast' }, pool, () => 0).notes;
   expect(notes).toHaveLength(60);
   const delayed = (1.6 + 9.16 - 5.80) / 4 * 1000;
   expect(notes[1]!.hitTimeMs - notes[0]!.hitTimeMs).toBeCloseTo(delayed, 8);
   expect(notes[2]!.hitTimeMs - notes[1]!.hitTimeMs).toBeCloseTo(880, 8);
-  const speed = scheduleChart({ ...stage, mode: 'speed', speedLevel: 4 }, pool, () => 0);
-  const last = speed.notes.at(-1)!;
-  expect(last.code).toBe('Digit7');
-  expect(last.hitTimeMs + 880).toBeLessThanOrEqual(speed.leadInMs + 59_810);
-  expect(last.hitTimeMs + (1.6 + 9.16 - 5.80) / 3.6 * 1000).toBeGreaterThan(speed.leadInMs + 59_810);
 });
 
 it('allocates the 70/30 split only to eligible groups', () => {
@@ -135,5 +131,30 @@ it('preserves the literal column gap on delayed beats even after accumulated fra
     const a = chart.notes[i - 1]!;
     const b = chart.notes[i]!;
     expect(getRowTopYU(a.row) - getRowTopYU(b.row) + (b.hitTimeMs - a.hitTimeMs) / 1000 * 3.6).toBeGreaterThanOrEqual(1.6);
+  }
+});
+
+it('includes the Lv2 beat exactly on the deadline', () => {
+  const chart = scheduleChart({ ...stage, mode: 'speed', speedLevel: 2 }, ['KeyA', 'KeyL'], () => 0);
+  expect(chart.notes).toHaveLength(51);
+  expect(chart.notes.at(-1)!.hitTimeMs).toBe(chart.leadInMs + 60_000);
+});
+
+it('stops when delaying a Space beyond the Lv9 deadline', () => {
+  const chart = scheduleChart({ ...stage, mode: 'speed', speedLevel: 9 }, ['KeyT', 'Space'], () => 0, ['Space']);
+  expect(chart.notes).toHaveLength(102);
+  const end = chart.leadInMs + 60_000;
+  const last = chart.notes.at(-1)!;
+  expect(last.code).toBe('KeyT');
+  expect(last.hitTimeMs + 420).toBeLessThanOrEqual(end);
+  expect(last.hitTimeMs + (1.6 + 10.28 - 6.92) / 6.5 * 1000).toBeGreaterThan(end);
+  for (const [i, b] of chart.notes.entries()) {
+    expect(b.hitTimeMs).toBeLessThanOrEqual(end);
+    for (const a of chart.notes.slice(0, i)) {
+      if (a.hitTimeMs > b.spawnTimeMs) {
+        expect(getRowTopYU(a.row) - getRowTopYU(b.row) + (b.hitTimeMs - a.hitTimeMs) / 1000 * 6.5)
+          .toBeGreaterThanOrEqual(1.6);
+      }
+    }
   }
 });
