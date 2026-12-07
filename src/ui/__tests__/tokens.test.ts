@@ -1,0 +1,155 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { describe, it, expect } from 'vitest';
+import { VIEWPORT_PAD_X_PX, VIEWPORT_PAD_Y_PX } from '../../contracts';
+
+function cssFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((f) =>
+    f.name.startsWith('.')
+      ? []
+      : f.isDirectory()
+        ? cssFiles(join(dir, f.name))
+        : f.name.endsWith('.css')
+          ? [join(dir, f.name)]
+          : [],
+  );
+}
+const tokenFile = resolve('src/styles/tokens.css');
+const clean = (file: string) => readFileSync(file, 'utf8').replace(/[/][*][\s\S]*?[*][/]/g, '');
+const blocks = (source: string) =>
+  [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
+const tokenBlocks = blocks(clean(tokenFile));
+const values = (selector: string) =>
+  Object.fromEntries(
+    tokenBlocks
+      .filter((b) => b.selector === selector)
+      .flatMap((b) =>
+        [...b.body.matchAll(/--kf-([\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]),
+      ),
+  );
+const light = values(':root');
+const dark = { ...light, ...values(':root[data-theme="dark"]') };
+describe('A design tokens', () => {
+  it('A1 rejects raw numeric declarations by property, colors, and text-group dimming', () => {
+    for (const file of [...cssFiles('src/styles'), ...cssFiles('src/ui')]) {
+      if (resolve(file) === tokenFile) continue;
+      for (const { selector, body } of blocks(clean(file)))
+        for (const declaration of body.split(';')) {
+          const [, prop = '', value = ''] = declaration.trim().match(/^([\w-]+):\s*([\s\S]+)$/) ?? [];
+          const raw = value.replace(/var\(--kf-[\w-]+\)/g, '');
+          expect(raw, file + declaration).not.toMatch(/#[\da-f]{3,8}\b|(?:rgba?|hsla?)\(/i);
+          if (prop === 'opacity' && /data-tone|data-quiet/.test(selector)) throw Error(selector);
+          if (prop === 'z-index') expect(raw.trim()).toBe('');
+          if (/^(animation|transition)/.test(prop)) expect(raw).not.toMatch(/[\d.]m?s\b/);
+          for (const m of raw.matchAll(/-?(?:\d*\.\d+|\d+)(?:[a-z]+|%)?/gi)) {
+            expect(
+              ['0', '1px', '50%', '100%', '100vh', ...(prop === 'opacity' ? ['1'] : [])],
+              file + ' ' + declaration,
+            ).toContain(m[0]);
+          }
+        }
+    }
+  });
+  it('A2 shell and HUD budgets', () => {
+    expect(parseFloat(light['page-pad-x']!) * 2).toBe(VIEWPORT_PAD_X_PX);
+    expect(
+      ['page-pad-top', 'topbar-h', 'topbar-gap', 'page-pad-bottom'].reduce(
+        (a, k) => a + parseFloat(light[k]!),
+        0,
+      ),
+    ).toBe(VIEWPORT_PAD_Y_PX);
+    expect(light['panel-max-height']).toBe(
+      'calc(100vh - var(--kf-page-pad-top) - var(--kf-topbar-h) - var(--kf-page-pad-bottom))',
+    );
+    expect([light['hud-score-min-w'], light['hud-progress-min-w']]).toEqual(['6ch', '5ch']);
+  });
+  it('A4 derives dimensions on the stage at both fixture sizes', () => {
+    for (const b of tokenBlocks) if (b.body.includes('var(--u)')) expect(b.selector).toBe('[data-kf-stage]');
+    const stage = values('[data-kf-stage]');
+    for (const [u, normal, wide, sub, radius, offset, blur] of [
+      [36, 12.96, 10, 9, 5.04, 5.76, 11.52],
+      [56, 20.16, 12.32, 10.08, 7.84, 8.96, 17.92],
+    ] as const) {
+      for (const [name, expected] of [
+        ['legend', normal],
+        ['legend-wide', wide],
+        ['legend-sub', sub],
+      ] as const) {
+        expect(stage[name + '-size']).toBe(
+          'max(var(--kf-' + name + '-min), calc(var(--u) * var(--kf-' + name + '-scale)))',
+        );
+        expect(Math.max(parseFloat(light[name + '-min']!), u * Number(light[name + '-scale']))).toBeCloseTo(
+          expected,
+          6,
+        );
+      }
+      expect(stage['key-radius']).toBe('calc(var(--u) * var(--kf-key-radius-scale))');
+      expect(u * Number(light['key-radius-scale'])).toBeCloseTo(radius, 6);
+      const shadow = [...stage['note-shadow']!.matchAll(/calc\(var\(--u\) \* ([\d.]+)\)/g)].map(
+        (m) => Number(m[1]) * u,
+      );
+      expect(shadow[0]).toBeCloseTo(offset, 6);
+      expect(shadow[1]).toBeCloseTo(blur, 6);
+    }
+  });
+});
+type RGB = [number, number, number];
+function color(token: string, base: RGB): RGB {
+  if (token.startsWith('#'))
+    return [0, 1, 2].map((i) => parseInt(token.slice(1 + i * 2, 3 + i * 2), 16)) as RGB;
+  const channels = token.match(/[\d.]+/g)!.map(Number);
+  const alpha = channels[3]!;
+  return base.map((v, i) => alpha * channels[i]! + (1 - alpha) * v) as RGB;
+}
+function luminance(rgb: RGB) {
+  const linear = rgb
+    .map((c) => c / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+describe.each([
+  ['light', light],
+  ['dark', dark],
+] as const)('A3 composited contrast %s', (_theme, t) => {
+  it('covers every surface, overlay and WCAG threshold in the locked table', () => {
+    function pair(fg: string, bg: string, threshold = 4.5, overlay?: string) {
+      const bottom = color(t[bg]!, [0, 0, 0]);
+      const back = overlay ? color(t[overlay]!, bottom) : bottom;
+      const a = luminance(color(t[fg]!, back)) + 0.05;
+      const b = luminance(back) + 0.05;
+      expect(Math.max(a, b) / Math.min(a, b), [fg, bg, overlay].join(' ')).toBeGreaterThanOrEqual(threshold);
+    }
+    for (const finger of ['pinky', 'ring', 'middle', 'leftIndex', 'rightIndex', 'thumb']) {
+      const bg = 'finger-' + finger + '-fill';
+      for (const overlay of [undefined, 'target-fill-boost', 'key-pressed-overlay'])
+        pair('text-primary', bg, 7, overlay);
+      pair('accent', bg, 3);
+      pair('feedback-wrong-edge', bg, 3);
+    }
+    for (const bg of ['finger-neutral-fill', 'key-out-of-pool-fill']) {
+      pair('text-tertiary', bg);
+      pair('text-tertiary', bg, 4.5, 'key-pressed-overlay');
+    }
+    pair('text-secondary', 'control-thumb-quiet');
+    pair('text-tertiary', 'bg-canvas', 4.5, 'control-track-quiet');
+    pair('text-tertiary', 'bg-canvas');
+    pair('text-primary', 'control-thumb');
+    for (const bg of ['bg-canvas', 'bg-surface', 'control-track', 'notice-bg']) pair('text-secondary', bg);
+    pair('text-secondary', 'control-track', 4.5, 'control-hover');
+    for (const kind of ['perfect', 'good', 'miss']) pair('judge-' + kind, 'plate', 4.5, 'judge-pill-bg');
+    pair('on-accent', 'accent');
+    pair('badge-mastered-text', 'bg-surface', 4.5, 'badge-mastered-bg');
+    pair('badge-perfect-text', 'badge-perfect-bg');
+    pair('on-danger', 'danger');
+    for (const fg of ['danger', 'accent']) {
+      pair(fg, 'bg-surface');
+      pair(fg, 'bg-surface', 4.5, fg + '-soft');
+    }
+    pair('checkin-done', 'checkin-empty', 3);
+    for (const level of ['weak', 'mastered']) pair('heat-' + level + '-marker', 'heat-' + level + '-fill', 3);
+    for (const level of ['weak', 'mastered', 'unseen', 'learning'])
+      pair('text-primary', 'heat-' + level + '-fill');
+    pair('text-faint-large', 'bg-canvas', 3);
+    pair('text-primary', 'bg-canvas', 7);
+  });
+});

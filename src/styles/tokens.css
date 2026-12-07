@@ -1,0 +1,478 @@
+/*
+ * KeyFall 设计 Token（唯一数值来源）
+ * 依据：.ai/ui-spec.md §视觉方向与 Design Tokens（R3 READY_TO_BUILD）
+ * 规则：
+ *  - 所有颜色、字号、间距、圆角、尺寸、阴影、动效、层级只在本文件声明；
+ *  - 依赖 var(--u) 的派生 Token 必须且仅能声明在 [data-kf-stage] 内（严禁出现在 :root）；
+ *  - 共享几何常量（15.5u × 11.8u、行顶坐标、键帽内缩等）以 src/contracts/constants.ts 为唯一真相源，此处不重复声明。
+ */
+
+/* ============ 全局（主题无关）============ */
+:root {
+  color-scheme: light;
+
+  /* 字体：Latin 系统字体在前，CJK 在后；键帽与 UI 共用同一栈 */
+  --kf-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC",
+    system-ui, sans-serif;
+  --kf-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display",
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --kf-font-weight-light: 300;
+  --kf-font-weight-regular: 400;
+  --kf-font-weight-medium: 500;
+  --kf-font-weight-semibold: 600;
+  --kf-numeric: tabular-nums;                   /* 得分/连击/进度/KPM/准确率 */
+  --kf-key-numeric: tabular-nums slashed-zero;  /* 键帽：支持时 0 带斜杠区分 O */
+
+  /* 外壳字号（px，不随 u 缩放） */
+  --kf-font-size-2xs: 11px;
+  --kf-font-size-xs: 12px;
+  --kf-font-size-sm: 13px;                      /* 顶栏控件 */
+  --kf-font-size-md: 15px;                      /* 正文 */
+  --kf-font-size-lg: 17px;
+  --kf-font-size-xl: 22px;                      /* 标题 */
+  --kf-font-size-display: 34px;                 /* 结算大数字 */
+  --kf-font-size-display-compact: 28px;
+  --kf-line-tight: 1.2;
+  --kf-line-body: 1.45;
+  --kf-tracking-display: -0.01em;
+
+  /* 舞台字号倍率（× --u，配最小值，在 [data-kf-stage] 内合成） */
+  --kf-legend-scale: 0.36;      --kf-legend-min: 12px;
+  --kf-legend-wide-scale: 0.22; --kf-legend-wide-min: 10px;
+  --kf-legend-sub-scale: 0.18;  --kf-legend-sub-min: 9px;
+  --kf-hud-scale: 0.26;         --kf-hud-min: 12px;
+  --kf-judge-scale: 0.30;       --kf-judge-min: 13px;
+  --kf-combo-scale: 0.96;
+
+  /* 间距（4px 栅格） */
+  --kf-space-0-5: 2px;
+  --kf-space-1: 4px;
+  --kf-space-2: 8px;
+  --kf-space-3: 12px;
+  --kf-space-4: 16px;
+  --kf-space-5: 20px;
+  --kf-space-6: 24px;
+  --kf-space-8: 32px;
+  --kf-space-10: 40px;
+
+  /* 外壳圆角 */
+  --kf-radius-xs: 4px;
+  --kf-radius-sm: 6px;
+  --kf-radius-md: 10px;
+  --kf-radius-lg: 14px;
+  --kf-radius-xl: 18px;
+  --kf-radius-pill: 999px;
+
+  /* 外壳布局：水平 24+24=48、垂直 16+48+24+32=120，与 plan 常量一致（A2 单测断言） */
+  --kf-page-pad-x: 24px;
+  --kf-page-pad-top: 16px;
+  --kf-topbar-h: 48px;
+  --kf-topbar-gap: 24px;
+  --kf-page-pad-bottom: 32px;
+  --kf-topbar-max-w: 1120px;
+  --kf-control-h: 32px;
+  --kf-control-pad-x: 10px;
+  --kf-seg-item-min-w: 32px;
+  --kf-seg-item-min-w-compact: 26px;
+  --kf-hud-score-min-w: 6ch;
+  --kf-hud-progress-min-w: 5ch;
+  --kf-icon-btn: 32px;
+  --kf-icon-size: 16px;
+  --kf-icon-stroke: 1.5;
+  --kf-brand-mark-size: 20px;
+  --kf-panel-w: 360px;
+  --kf-panel-max-height: calc(100vh - var(--kf-page-pad-top) - var(--kf-topbar-h) - var(--kf-page-pad-bottom));
+  --kf-sheet-max-w: 640px;
+  --kf-gate-max-w: 320px;
+  --kf-gate-icon-size: 48px;
+  --kf-heat-cell: 28px;
+  --kf-heat-cell-compact: 22px;
+  --kf-checkin-cell: 18px;
+  --kf-checkin-cell-compact: 16px;
+  --kf-badge-dot: 4px;
+  --kf-status-dot: 6px;
+  --kf-progress-h: 2px;
+  --kf-focus-ring-w: 2px;
+  --kf-focus-ring-offset: 2px;
+
+  /* 舞台几何倍率（UI 专属，× --u） */
+  --kf-plate-pad-scale: 0.12;      /* 底板上沿 = 5.80 − 0.12 = 5.68u */
+  --kf-footer-scale: 0.40;         /* 11.40u → 11.80u 底部提示行 */
+  --kf-sheet-max-h-scale: 11.40;   /* 结算面板最大高度 */
+  --kf-mini-key-homing-scale: 0.90;
+  --kf-mini-key-preview-scale: 0.50;
+  --kf-key-radius-scale: 0.14;
+  --kf-plate-radius-scale: 0.30;
+  --kf-key-press-depth-scale: 0.03;
+  --kf-key-lip-scale: 0.05;
+  --kf-key-legend-pad-scale: 0.12;
+  --kf-homing-bump-w-scale: 0.22;
+  --kf-homing-bump-h-scale: 0.04;
+  --kf-homing-bump-top-scale: 0.76;
+  --kf-guide-w-scale: 0.02;
+  --kf-runway-fade-scale: 0.60;
+  --kf-judge-offset-scale: 0.62;   /* 判定标签位于目标键顶边上方 */
+  --kf-judge-rise-scale: 0.25;     /* 判定标签浮升距离 */
+  --kf-target-ring-scale: 0.05;
+  --kf-target-glow-scale: 0.28;
+
+  /* 动效 */
+  --kf-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --kf-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --kf-dur-press: 60ms;
+  --kf-dur-release: 120ms;
+  --kf-dur-fast: 140ms;
+  --kf-dur-base: 220ms;
+  --kf-dur-slow: 320ms;
+  --kf-dur-flash: 180ms;           /* 误触柔闪，与 WRONG_KEY_FLASH_MS 一致 */
+  --kf-dur-hit-ghost: 160ms;
+  --kf-dur-miss-fade: 160ms;
+  --kf-dur-judge: 420ms;
+  --kf-dur-breathe: 1600ms;
+  --kf-hit-ghost-scale: 1.08;
+  --kf-burst-scale: 1.25;
+
+  /* 非文本引导线透明度基准（严禁用于含文字元素的整体降权） */
+  --kf-guide-alpha-primary: 0.30;
+  --kf-guide-alpha-secondary: 0.10;
+
+  /* 层级 */
+  --kf-z-keyboard: 1;
+  --kf-z-hud: 2;
+  --kf-z-guide: 3;
+  --kf-z-notes: 4;
+  --kf-z-runway-fade: 5;
+  --kf-z-feedback: 6;
+  --kf-z-stage-overlay: 10;
+  --kf-z-topbar: 20;
+  --kf-z-panel: 30;
+  --kf-z-gate: 40;
+}
+
+/* ============ 实现补充 Token（WI-3，主题无关，均不依赖 --u）============ */
+:root {
+  /* 布局网格 */
+  --kf-shell-rows: var(--kf-topbar-h) minmax(0, 1fr);
+  --kf-three-cols: minmax(0, 1fr) auto minmax(0, 1fr);
+  --kf-two-cols: repeat(2, minmax(0, 1fr));
+  --kf-stat-cols: repeat(3, minmax(0, 1fr));
+
+  /* 层级补充 */
+  --kf-z-progress: 7;
+  --kf-z-preview-controls: 50;
+
+  /* 动效补充 */
+  --kf-breathe-min-opacity: 0.45;
+  --kf-multiplier-pulse-scale: 1.08;
+
+  /* 反馈与舞台几何补充倍率（× --u，在 [data-kf-stage] 内合成） */
+  --kf-flash-edge-w: 2px;
+  --kf-burst-ring-scale: 0.06;
+  --kf-hud-inset-scale: 0.25;
+  --kf-combo-top-scale: 2.10;
+
+  /* 热力图与打卡补充 */
+  --kf-heat-gap: 4px;
+  --kf-heat-row-2-offset: 0.25;
+  --kf-heat-row-3-offset: 0.75;
+  --kf-heat-marker-w: 40%;
+  --kf-heat-marker-h: 3px;
+  --kf-heat-check-size: 9px;
+  --kf-checkin-gap: 4px;
+  --kf-legend-swatch: 10px;
+
+  /* 预览页（仅 dev /preview.html） */
+  --kf-preview-panel-w: 280px;
+}
+
+/* ============ 浅色（默认）============ */
+:root {
+  /* 底面层级 */
+  --kf-bg-canvas: #F5F5F7;
+  --kf-bg-surface: #FFFFFF;
+  --kf-bg-surface-translucent: rgba(255, 255, 255, 0.92);
+  --kf-hairline: rgba(0, 0, 0, 0.08);
+
+  /* 文字（严格保持 primary > secondary > tertiary 明度梯度，且静止/按下全合成态 ≥ 4.5:1） */
+  --kf-text-primary: #1D1D1F;
+  --kf-text-secondary: #48484E;
+  --kf-text-tertiary: #58585E;     /* 装饰键/池外键（含按下态叠色）/playing 顶栏未选中与图标，均 ≥ 5.17:1 */
+  --kf-text-faint-large: #8A8A90;  /* 仅用于 ≥ 24px 大号连击数字，≥ 3:1 */
+
+  /* 强调与焦点 */
+  --kf-accent: #0066CC;
+  --kf-accent-soft: rgba(0, 102, 204, 0.12);
+  --kf-on-accent: #FFFFFF;
+  --kf-focus-ring: #0066CC;
+
+  /* 控件与 playing 专注态（降权仅作用于背景与阴影，文字对比度 ≥ 6.08:1） */
+  --kf-control-track: #E8E8ED;
+  --kf-control-thumb: #FFFFFF;
+  --kf-control-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --kf-control-track-quiet: rgba(0, 0, 0, 0.03);
+  --kf-control-thumb-quiet: #ECECF0;
+  --kf-control-hover: rgba(0, 0, 0, 0.04);
+  --kf-notice-bg: #E8E8ED;
+  --kf-notice-text: #48484E;
+
+  /* 键盘底板 */
+  --kf-plate: #E3E3E8;
+  --kf-plate-border: rgba(0, 0, 0, 0.06);
+  --kf-plate-highlight: rgba(255, 255, 255, 0.60);
+
+  /* 键帽表面（活跃键带立体阴影与手指色唇边；装饰键/池外键扁平无阴影，不套 opacity） */
+  --kf-key-border: rgba(0, 0, 0, 0.10);
+  --kf-key-border-subtle: rgba(0, 0, 0, 0.06);
+  --kf-key-highlight: rgba(255, 255, 255, 0.70);
+  --kf-key-shadow-color: rgba(0, 0, 0, 0.14);
+  --kf-key-shadow-ambient: rgba(0, 0, 0, 0.06);
+  --kf-key-pressed-overlay: rgba(0, 0, 0, 0.06);
+  --kf-key-out-of-pool-fill: #EBEBF0;
+  --kf-homing-bump: rgba(0, 0, 0, 0.35);
+
+  /* 6 指色区 + neutral：fill = 键帽表面，edge = 下沿唇边/图例色点 */
+  --kf-finger-pinky-fill: #FBE3EA;      --kf-finger-pinky-edge: #E58FA8;
+  --kf-finger-ring-fill: #FCEBD5;       --kf-finger-ring-edge: #E7AE63;
+  --kf-finger-middle-fill: #DFF1E0;     --kf-finger-middle-edge: #79BF84;
+  --kf-finger-leftIndex-fill: #D2EBF8;  --kf-finger-leftIndex-edge: #6FA8E0;
+  --kf-finger-rightIndex-fill: #EEDCF8; --kf-finger-rightIndex-edge: #A08AE6;
+  --kf-finger-thumb-fill: #EFEAE2;      --kf-finger-thumb-edge: #BFB3A0;
+  --kf-finger-neutral-fill: #EAEAEF;    --kf-finger-neutral-edge: #D2D2D7;
+
+  /* 主目标高亮 */
+  --kf-target-ring: #0066CC;
+  --kf-target-glow: rgba(0, 102, 204, 0.28);
+  --kf-target-fill-boost: rgba(0, 102, 204, 0.08);
+  --kf-homing-cue: rgba(0, 102, 204, 0.55);
+
+  /* 下落键帽 */
+  --kf-note-shadow-color: rgba(0, 0, 0, 0.16);
+  --kf-note-shadow-ambient: rgba(0, 0, 0, 0.10);
+  --kf-note-rim: rgba(0, 0, 0, 0.08);
+  --kf-guide-color: #0066CC;
+
+  /* 跑道 */
+  --kf-runway-fade-from: #F5F5F7;  /* 必须等于 --kf-bg-canvas */
+  --kf-progress-track: rgba(0, 0, 0, 0.06);
+  --kf-progress-fill: #0066CC;
+
+  /* 判定与反馈 */
+  --kf-judge-perfect: #167532;
+  --kf-judge-good: #0066CC;
+  --kf-judge-miss: #B42318;
+  --kf-judge-pill-bg: rgba(255, 255, 255, 0.92);
+  --kf-judge-pill-border: rgba(0, 0, 0, 0.06);
+  --kf-feedback-perfect-ring: rgba(22, 117, 50, 0.55);
+  --kf-feedback-good-ring: rgba(0, 102, 204, 0.45);
+  --kf-feedback-miss-fill: rgba(180, 35, 24, 0.14);
+  --kf-feedback-wrong-fill: rgba(200, 40, 30, 0.20);
+  --kf-feedback-wrong-edge: #C8281E;
+
+  /* 徽章 */
+  --kf-badge-mastered-bg: rgba(22, 117, 50, 0.12);
+  --kf-badge-mastered-text: #146B2E;
+  --kf-badge-perfect-bg: #167532;
+  --kf-badge-perfect-text: #FFFFFF;
+
+  /* 26 键热力图 4 态 */
+  --kf-heat-unseen-fill: #EDEDF0;   --kf-heat-unseen-border: #58585E; /* 虚线 */
+  --kf-heat-weak-fill: #F9D3CD;     --kf-heat-weak-marker: #B42318;   /* 底部短条 */
+  --kf-heat-learning-fill: #F8E0A8;
+  --kf-heat-mastered-fill: #9ED7AE; --kf-heat-mastered-marker: #14532D; /* 右上 ✓ */
+
+  /* 14 天打卡格 */
+  --kf-checkin-empty: #E3E3E8;
+  --kf-checkin-done: #1E7F46;
+  --kf-checkin-today-ring: #0066CC;
+
+  /* 危险操作 */
+  --kf-danger: #B42318;
+  --kf-danger-soft: rgba(180, 35, 24, 0.10);
+  --kf-on-danger: #FFFFFF;
+
+  /* 遮罩与浮层 */
+  --kf-scrim: rgba(245, 245, 247, 0.78);
+  --kf-scrim-fallback: rgba(245, 245, 247, 0.94);
+  --kf-backdrop: blur(14px) saturate(160%);
+  --kf-shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --kf-shadow-sheet: 0 12px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+
+/* ============ 深色 ============ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --kf-bg-canvas: #0F0F11;
+  --kf-bg-surface: #1C1C1E;
+  --kf-bg-surface-translucent: rgba(28, 28, 30, 0.92);
+  --kf-hairline: rgba(255, 255, 255, 0.08);
+
+  --kf-text-primary: #F5F5F7;
+  --kf-text-secondary: #A8A8AE;
+  --kf-text-tertiary: #9C9CA4;
+  --kf-text-faint-large: #76767D;
+
+  --kf-accent: #5AB0FF;
+  --kf-accent-soft: rgba(90, 176, 255, 0.16);
+  --kf-on-accent: #0B0B0D;
+  --kf-focus-ring: #5AB0FF;
+
+  --kf-control-track: #2A2A2E;
+  --kf-control-thumb: #4A4A50;
+  --kf-control-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --kf-control-track-quiet: rgba(255, 255, 255, 0.04);
+  --kf-control-thumb-quiet: #232327;
+  --kf-control-hover: rgba(255, 255, 255, 0.06);
+  --kf-notice-bg: #2A2A2E;
+  --kf-notice-text: #A8A8AE;
+
+  --kf-plate: #1B1B1E;
+  --kf-plate-border: rgba(255, 255, 255, 0.06);
+  --kf-plate-highlight: rgba(255, 255, 255, 0.04);
+
+  --kf-key-border: rgba(255, 255, 255, 0.10);
+  --kf-key-border-subtle: rgba(255, 255, 255, 0.06);
+  --kf-key-highlight: rgba(255, 255, 255, 0.08);
+  --kf-key-shadow-color: rgba(0, 0, 0, 0.55);
+  --kf-key-shadow-ambient: rgba(0, 0, 0, 0.35);
+  --kf-key-pressed-overlay: rgba(255, 255, 255, 0.06);
+  --kf-key-out-of-pool-fill: #212125;
+  --kf-homing-bump: rgba(255, 255, 255, 0.40);
+
+  --kf-finger-pinky-fill: #4A2B36;      --kf-finger-pinky-edge: #D46F8D;
+  --kf-finger-ring-fill: #4A3622;       --kf-finger-ring-edge: #D49A4E;
+  --kf-finger-middle-fill: #253F2D;     --kf-finger-middle-edge: #5BAA6A;
+  --kf-finger-leftIndex-fill: #1B3D57;  --kf-finger-leftIndex-edge: #4F92D6;
+  --kf-finger-rightIndex-fill: #3D2A58; --kf-finger-rightIndex-edge: #8C74E0;
+  --kf-finger-thumb-fill: #3A352D;      --kf-finger-thumb-edge: #9C8F7A;
+  --kf-finger-neutral-fill: #212125;    --kf-finger-neutral-edge: #45454B;
+
+  --kf-target-ring: #5AB0FF;
+  --kf-target-glow: rgba(90, 176, 255, 0.32);
+  --kf-target-fill-boost: rgba(90, 176, 255, 0.10);
+  --kf-homing-cue: rgba(90, 176, 255, 0.60);
+
+  --kf-note-shadow-color: rgba(0, 0, 0, 0.60);
+  --kf-note-shadow-ambient: rgba(0, 0, 0, 0.40);
+  --kf-note-rim: rgba(255, 255, 255, 0.12);
+  --kf-guide-color: #5AB0FF;
+
+  --kf-runway-fade-from: #0F0F11;
+  --kf-progress-track: rgba(255, 255, 255, 0.08);
+  --kf-progress-fill: #5AB0FF;
+
+  --kf-judge-perfect: #3DD068;
+  --kf-judge-good: #5AB0FF;
+  --kf-judge-miss: #FF8A80;
+  --kf-judge-pill-bg: rgba(28, 28, 30, 0.92);
+  --kf-judge-pill-border: rgba(255, 255, 255, 0.08);
+  --kf-feedback-perfect-ring: rgba(61, 208, 104, 0.55);
+  --kf-feedback-good-ring: rgba(90, 176, 255, 0.50);
+  --kf-feedback-miss-fill: rgba(255, 138, 128, 0.16);
+  --kf-feedback-wrong-fill: rgba(255, 107, 94, 0.24);
+  --kf-feedback-wrong-edge: #FF6B5E;
+
+  --kf-badge-mastered-bg: rgba(61, 208, 104, 0.14);
+  --kf-badge-mastered-text: #3DD068;
+  --kf-badge-perfect-bg: #3DD068;
+  --kf-badge-perfect-text: #0B0B0D;
+
+  --kf-heat-unseen-fill: #26262A;   --kf-heat-unseen-border: #9C9CA4;
+  --kf-heat-weak-fill: #5C2B27;     --kf-heat-weak-marker: #FF8A80;
+  --kf-heat-learning-fill: #56411C;
+  --kf-heat-mastered-fill: #1F5233; --kf-heat-mastered-marker: #7EE2A0;
+
+  --kf-checkin-empty: #26262A;
+  --kf-checkin-done: #2FB36B;
+  --kf-checkin-today-ring: #5AB0FF;
+
+  --kf-danger: #FF8A80;
+  --kf-danger-soft: rgba(255, 138, 128, 0.12);
+  --kf-on-danger: #0B0B0D;
+
+  --kf-scrim: rgba(15, 15, 17, 0.76);
+  --kf-scrim-fallback: rgba(15, 15, 17, 0.94);
+  --kf-shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --kf-shadow-sheet: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* ============ 舞台作用域：所有依赖 --u 的派生 Token ============ */
+[data-kf-stage] {
+  --u: 50px; /* 占位；运行时由 StageLayout 覆写为 unitPx */
+
+  --kf-plate-pad: calc(var(--u) * var(--kf-plate-pad-scale));
+  --kf-sheet-max-h: calc(var(--u) * var(--kf-sheet-max-h-scale));
+  --kf-mini-key-homing: calc(var(--u) * var(--kf-mini-key-homing-scale));
+  --kf-mini-key-preview: calc(var(--u) * var(--kf-mini-key-preview-scale));
+  --kf-key-radius: calc(var(--u) * var(--kf-key-radius-scale));
+  --kf-plate-radius: calc(var(--u) * var(--kf-plate-radius-scale));
+  --kf-key-press-depth: calc(var(--u) * var(--kf-key-press-depth-scale));
+  --kf-key-lip: calc(var(--u) * var(--kf-key-lip-scale));
+  --kf-key-legend-pad: calc(var(--u) * var(--kf-key-legend-pad-scale));
+
+  --kf-legend-size: max(var(--kf-legend-min), calc(var(--u) * var(--kf-legend-scale)));
+  --kf-legend-wide-size: max(var(--kf-legend-wide-min), calc(var(--u) * var(--kf-legend-wide-scale)));
+  --kf-legend-sub-size: max(var(--kf-legend-sub-min), calc(var(--u) * var(--kf-legend-sub-scale)));
+  --kf-hud-size: max(var(--kf-hud-min), calc(var(--u) * var(--kf-hud-scale)));
+  --kf-judge-size: max(var(--kf-judge-min), calc(var(--u) * var(--kf-judge-scale)));
+  --kf-combo-size: calc(var(--u) * var(--kf-combo-scale));
+
+  --kf-homing-bump-w: calc(var(--u) * var(--kf-homing-bump-w-scale));
+  --kf-homing-bump-h: max(2px, calc(var(--u) * var(--kf-homing-bump-h-scale)));
+  --kf-homing-bump-top: calc(var(--u) * var(--kf-homing-bump-top-scale));
+  --kf-guide-w: max(1px, calc(var(--u) * var(--kf-guide-w-scale)));
+  --kf-runway-fade-h: calc(var(--u) * var(--kf-runway-fade-scale));
+  --kf-judge-offset: calc(var(--u) * var(--kf-judge-offset-scale));
+  --kf-judge-rise: calc(var(--u) * var(--kf-judge-rise-scale));
+
+  --kf-key-shadow-rest:
+    0 var(--kf-key-press-depth) 0 var(--kf-key-shadow-color),
+    0 calc(var(--u) * 0.04) calc(var(--u) * 0.10) var(--kf-key-shadow-ambient),
+    inset 0 1px 0 var(--kf-key-highlight);
+  --kf-key-shadow-pressed: 0 0 0 var(--kf-key-shadow-color), inset 0 1px 0 var(--kf-key-highlight);
+  --kf-note-shadow:
+    0 calc(var(--u) * 0.16) calc(var(--u) * 0.32) var(--kf-note-shadow-color),
+    0 calc(var(--u) * 0.03) calc(var(--u) * 0.06) var(--kf-note-shadow-ambient),
+    0 0 0 1px var(--kf-note-rim);
+  --kf-target-ring-shadow:
+    0 0 0 calc(var(--u) * var(--kf-target-ring-scale)) var(--kf-target-ring),
+    0 0 calc(var(--u) * var(--kf-target-glow-scale)) var(--kf-target-glow);
+
+  /* —— 实现补充（WI-3）：同样依赖 --u，仅允许出现在本选择器内 —— */
+  --kf-plate-pad-neg: calc(var(--kf-plate-pad) * -1);
+  --kf-key-lip-neg: calc(var(--kf-key-lip) * -1);
+  --kf-judge-offset-neg: calc(var(--kf-judge-offset) * -1);
+  --kf-judge-rise-neg: calc(var(--kf-judge-rise) * -1);
+  --kf-burst-ring-w: calc(var(--u) * var(--kf-burst-ring-scale));
+  --kf-hud-inset-x: calc(var(--u) * var(--kf-hud-inset-scale));
+  --kf-combo-top: calc(var(--u) * var(--kf-combo-top-scale));
+  --kf-footer-h: calc(var(--u) * var(--kf-footer-scale));
+  --kf-homing-cue-shadow:
+    0 0 0 calc(var(--u) * var(--kf-target-ring-scale)) var(--kf-homing-cue),
+    0 0 calc(var(--u) * var(--kf-target-glow-scale)) var(--kf-homing-cue);
+  --kf-mini-key-radius: calc(var(--kf-mini-key-homing) * var(--kf-key-radius-scale));
+  --kf-mini-preview-radius: calc(var(--kf-mini-key-preview) * var(--kf-key-radius-scale));
+  --kf-mini-key-font: max(var(--kf-legend-min), calc(var(--kf-mini-key-homing) * var(--kf-legend-scale)));
+  --kf-mini-preview-font: max(var(--kf-legend-sub-min), calc(var(--kf-mini-key-preview) * var(--kf-legend-scale)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --kf-dur-breathe: 0ms;     /* F/J 呼吸改为静态光环 */
+    --kf-hit-ghost-scale: 1;   /* 命中只淡出不放大 */
+    --kf-burst-scale: 1;
+    --kf-dur-judge: 280ms;     /* 判定标签只淡出不上移 */
+    --kf-judge-rise-scale: 0;
+    --kf-multiplier-pulse-scale: 1;
+  }
+}
+
+/* Positioning and stage sizes used by the component styles. */
+:root {
+  --kf-center-offset: -50%;
+  --kf-full-opacity: 1;
+}
+[data-kf-stage] {
+  --kf-key-height: var(--u);
+}

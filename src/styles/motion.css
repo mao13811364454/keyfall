@@ -1,0 +1,59 @@
+.kf-key {
+  transition: transform var(--kf-dur-release) var(--kf-ease-out);
+}
+.kf-key[data-pressed] {
+  transition-duration: var(--kf-dur-press);
+}
+.kf-key[data-homing-cue]::after {
+  animation: kf-breathe var(--kf-dur-breathe) ease-in-out infinite alternate;
+}
+@keyframes kf-breathe {
+  from {
+    opacity: var(--kf-breathe-min-opacity);
+  }
+  to {
+    opacity: var(--kf-full-opacity);
+  }
+}
+.kf-overlay,
+.kf-blind {
+  animation: kf-enter var(--kf-dur-base) var(--kf-ease-out);
+}
+.kf-sheet {
+  animation: kf-sheet-enter var(--kf-dur-slow) var(--kf-ease-out);
+}
+@keyframes kf-enter {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kf-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--kf-space-2));
+  }
+}
+.kf-topbar button,
+.kf-segments {
+  transition:
+    background-color var(--kf-dur-base),
+    color var(--kf-dur-base),
+    box-shadow var(--kf-dur-base);
+}
+@media (prefers-reduced-motion: reduce) {
+  .kf-key[data-homing-cue]::after {
+    animation: none;
+  }
+  .kf-sheet {
+    animation-name: kf-enter;
+  }
+}
+
+.kf-ready[data-leaving='true'] {
+  animation: kf-leave var(--kf-dur-fast) var(--kf-ease-out) forwards;
+}
+@keyframes kf-leave {
+  to {
+    opacity: 0;
+  }
+}
