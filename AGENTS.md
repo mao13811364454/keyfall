@@ -13,11 +13,11 @@
   - 共享工作台（本地忽略）：`.ai/context.md`、`.ai/plan.md`、`.ai/ui-spec.md`、`.ai/reviews/`
 
 ## 2. 技术栈、前置依赖与常用命令
-- **语言 / 框架**：待 Octavian 开源调研与 `.ai/plan.md` 敲定（V1 约束：纯前端静态 Web、零后端、可直接部署至 Cloudflare Pages / Vercel）
-- **前置依赖（Prerequisites）**：待 `.ai/plan.md` 锁定后回填（Node.js / 包管理器版本等）
-- **安装依赖**：`<待 Octavian 方案落地后填写>`
-- **运行测试**：`<待 Octavian 方案落地后填写>`
-- **静态检查 / 构建**：`<待 Octavian 方案落地后填写>`
+- **语言 / 框架**：Vite 6 + React 19 + TypeScript 5（`strict: true`）+ CSS Custom Properties / CSS Modules（纯前端静态 Web、零后端，可直接部署至 Cloudflare Pages / Vercel）
+- **前置依赖（Prerequisites）**：Node.js `>= 20`、`pnpm`（本机基线已验证 `node v26.5.0`、`pnpm 12.6.0`）
+- **安装依赖**：`pnpm install`
+- **运行测试**：`pnpm test --run`（单次运行 Vitest；交互监视模式为 `pnpm test`）
+- **静态检查 / 构建**：`pnpm typecheck`（`tsc --noEmit`）· `pnpm build`（纯静态产物输出至 `dist/`，不含 `preview.html`）· `pnpm dev` / `pnpm preview`
 
 ## 3. 本项目核心产品与工程不可变约束
 - **键盘硬件兼容**：底部渲染统一 **60% 标准 ANSI 键盘**，自动识别 Mac / Windows 标注（`return/delete/⌘/⌥` vs `Enter/Backspace/Ctrl/Win/Alt`）并支持一键手动切换；**必须监听物理键码 `KeyboardEvent.code`**（兼容中文输入法开启状态），过滤长按 `event.repeat`，严禁将系统修饰键（`Cmd/Ctrl/Alt/Win/Tab`）作为下落键。

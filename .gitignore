@@ -1,2 +1,7 @@
 # Roman Legion local AI workbench
 .ai/
+
+# Dependencies and build artifacts
+node_modules/
+dist/
+*.tsbuildinfo
