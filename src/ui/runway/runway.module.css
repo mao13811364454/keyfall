@@ -19,6 +19,10 @@
   z-index: var(--kf-z-feedback);
 }
 .note,
+.guide {
+  contain: layout style;
+}
+.note,
 .ghost {
   position: absolute;
   top: 0;
@@ -56,25 +60,11 @@
   left: 0;
   top: 0;
   width: var(--kf-guide-w);
-  transform-origin: 50% 100%;
+  height: var(--kf-guide-max-h);
+  transform-origin: 50% 0;
   background: linear-gradient(to bottom, transparent, var(--kf-guide-color));
   z-index: var(--kf-z-guide);
   will-change: transform, opacity;
-}
-.guide[data-row='0'] {
-  height: var(--kf-guide-row-0);
-}
-.guide[data-row='1'] {
-  height: var(--kf-guide-row-1);
-}
-.guide[data-row='2'] {
-  height: var(--kf-guide-row-2);
-}
-.guide[data-row='3'] {
-  height: var(--kf-guide-row-3);
-}
-.guide[data-row='4'] {
-  height: var(--kf-guide-row-4);
 }
 .ghost {
   animation: vanish var(--kf-dur-hit-ghost) var(--kf-ease-out) forwards;

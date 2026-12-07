@@ -7,7 +7,11 @@ import {
   getKeyCenterXU,
   getKeyVisualLeftU,
   getKeyVisualWidthU,
+  getRowTopYU,
+  KEY_HEIGHT_U,
+  SPAWN_Y_U,
   SPEED_CORE_CODES,
+  SPEED_LEVEL_PARAMS,
   type FeedbackEvent,
   type ResolvedOsMode,
 } from '../../contracts';
@@ -118,7 +122,15 @@ it.each([
     expect(
       parseFloat(pool.style.getPropertyValue('--kf-span-' + cap.dataset.span!.replace('.', '-'))),
     ).toBeCloseTo(w, 8);
-    expect(guide.style.transform).toContain('translate3d(' + center + 'px, 0, 0) translateX(-50%)');
+    const maxHeight = parseFloat(pool.style.getPropertyValue('--kf-guide-max-h'));
+    expect(maxHeight).toBeCloseTo((getRowTopYU(4) + KEY_HEIGHT_U / 2) * u, 8);
+    const bottomY = (1 + KEY_HEIGHT_U) * u;
+    const targetY = (getRowTopYU(key.row) + KEY_HEIGHT_U / 2) * u;
+    expect(guide.style.transform).toContain(`translate3d(${center}px, ${bottomY}px, 0) translateX(-50%)`);
+    const scale = Number(guide.style.transform.match(/scaleY\(([^)]+)\)/)?.[1]);
+    expect(bottomY + scale * maxHeight).toBeCloseTo(targetY, 8);
+    renderer.render(frame([note('n', code, { yU: getRowTopYU(key.row) })]));
+    expect(guide.style.transform).toBe(`translate3d(${center}px, ${targetY}px, 0) translateX(-50%) scaleY(0)`);
     if (code === 'Space' && u === 50) {
       expect(x).toBeCloseTo(203, 12);
       expect([w, center]).toEqual([306.5, 356.25]);
@@ -183,6 +195,42 @@ it('C9/C10 keeps 15 notes in the same DOM pool across 1000 moving and recycling 
   expect(feedback.children).toHaveLength(1);
   vi.advanceTimersByTime(1);
   expect(feedback.children).toHaveLength(0);
+});
+it('C9/C10 keeps text, layout attributes and children fixed as 25 level-9 letters enter and leave', () => {
+  const { renderer, pool } = setup();
+  const observer = new MutationObserver(() => {});
+  observer.observe(pool, {
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    childList: true,
+    attributeFilter: ['data-span', 'data-row', 'data-finger'],
+  });
+  const { beatMs, fallSpeedU } = SPEED_LEVEL_PARAMS[9];
+  const letters = SPEED_CORE_CODES.slice(0, 25);
+  const seen = new Set<string>();
+  const endMs = letters.length * beatMs + (getRowTopYU(4) - SPAWN_Y_U) / fallSpeedU * 1000;
+  for (let tick = 0; tick / 60 * 1000 <= endMs; tick++) {
+    const nowMs = tick / 60 * 1000;
+    const notes = letters.flatMap((code, i) => {
+      const yU = SPAWN_Y_U + (nowMs - i * beatMs) / 1000 * fallSpeedU;
+      if (yU < SPAWN_Y_U || yU > getRowTopYU(getKeyDef(code)!.row)) return [];
+      return [note(code, code, { yU })];
+    });
+    renderer.render(frame(notes, notes[0]?.id ?? null, nowMs));
+    for (const n of notes) {
+      if (seen.has(n.code)) continue;
+      const cap = pool.querySelector<HTMLElement>(`[data-note-id="${n.id}"]`);
+      expect(cap?.textContent).toBe(n.code.slice(-1));
+      seen.add(n.code);
+    }
+  }
+  expect(seen.size).toBe(25);
+  expect(pool.querySelector('[data-note-id]')).toBeNull();
+  const records = observer.takeRecords();
+  observer.disconnect();
+  for (const type of ['characterData', 'attributes', 'childList'])
+    expect(records.filter((r) => r.type === type).length, type).toBe(0);
 });
 it('C9 writes only changed HUD text', () => {
   const { hudRef } = setup();
@@ -302,42 +350,60 @@ it('releases a miss on clock reset and renders the next round’s note with the 
   const next = note('0', 'KeyJ', { opacity: 0.5 });
   for (const nowMs of [100, 62_200]) {
     renderer.render(frame([next], '0', nowMs));
-    expect(pool.querySelector('[data-note-id="0"]')).toBe(cap);
-    expect(cap.textContent).toBe('J');
-    expect([cap.style.visibility, guide.style.visibility]).toEqual(['visible', 'visible']);
-    expect([cap.style.opacity, guide.style.opacity]).toEqual(['0.5', '0.15']);
+    const nextCap = pool.querySelector<HTMLElement>('[data-note-id="0"]')!;
+    const nextGuide = nextCap.previousElementSibling as HTMLElement;
+    expect([cap.style.visibility, guide.style.visibility]).toEqual(['hidden', 'hidden']);
+    expect(nextCap.textContent).toBe('J');
+    expect([nextCap.style.visibility, nextGuide.style.visibility]).toEqual(['visible', 'visible']);
+    expect([nextCap.style.opacity, nextGuide.style.opacity]).toEqual(['0.5', '0.15']);
   }
 });
 
-it('cancels a still-active fade when a pending note reuses its ID without an empty frame', () => {
+it.each(['KeyF', 'KeyJ'])('cancels a still-active fade when %s reuses its ID without an empty frame', (code) => {
   const { renderer, pool } = setup();
   renderer.render(frame([note('0')], '0', 62_000));
   const cap = pool.querySelector<HTMLElement>('[data-note-id="0"]')!;
   renderer.onFeedback({ ...judgment('miss', false, '0'), atMs: 62_000 });
-  renderer.render(frame([note('0', 'KeyJ')], '0', 62_040));
-  renderer.onFeedback({ ...judgment('miss', false, '0'), code: 'KeyJ', atMs: 62_080 });
+  renderer.render(frame([note('0', code)], '0', 62_040));
+  const next = pool.querySelector<HTMLElement>('[data-note-id="0"]')!;
+  expect(next === cap).toBe(code === 'KeyF');
+  expect(next.textContent).toBe(code.slice(-1));
+  renderer.onFeedback({ ...judgment('miss', false, '0'), code, atMs: 62_080 });
   renderer.render(frame([], null, 62_160));
-  expect(cap.dataset.noteId).toBe('0');
-  expect(cap.style.opacity).toBe('0.5');
+  expect(next.dataset.noteId).toBe('0');
+  expect(next.style.opacity).toBe('0.5');
 });
 
-it('adds one slot for 15 pending notes alongside two fading misses and reuses the expanded pool', () => {
+it('prebinds two slots per playable key and reuses the extra slot for a third concurrent F', () => {
   const { renderer, pool } = setup();
+  const keys = getKeyboardLayout('mac').filter((k) => !k.isDecor);
+  const caps = Array.from(pool.querySelectorAll<HTMLElement>('[data-span]'));
+  expect(caps).toHaveLength(96);
+  for (const key of keys) {
+    const pair = caps.filter((cap) => cap.textContent === key.label.mac);
+    expect(pair).toHaveLength(2);
+    for (const cap of pair) {
+      expect(cap.style.visibility).toBe('hidden');
+      expect(cap.dataset.span).toBe(String(key.wU));
+      expect(cap.dataset.finger).toBe(key.colorToken);
+    }
+  }
   renderer.render(frame([note('a'), note('b', 'KeyJ')]));
   renderer.onFeedback(judgment('miss', false, 'a'));
   renderer.onFeedback({ ...judgment('miss', false, 'b'), code: 'KeyJ' });
-  const pending = SPEED_CORE_CODES.slice(0, 15).map((code, i) => note(String(i), code));
+  const pending = [...SPEED_CORE_CODES.slice(0, 14), 'KeyF'].map((code, i) => note(String(i), code));
   renderer.render(frame(pending, null, 80));
   expect(pool.querySelectorAll('[data-note-id]')).toHaveLength(17);
-  expect(pool.children).toHaveLength(34);
+  expect(pool.children).toHaveLength((96 + 1) * 2);
   for (const id of ['a', 'b']) {
     expect(pool.querySelector<HTMLElement>('[data-note-id="' + id + '"]')!.style.opacity).toBe('0.5');
   }
   const expanded = Array.from(pool.children);
   renderer.render(frame([], null, 160));
-  renderer.render(frame([...pending, note('new1'), note('new2')], null, 200));
+  renderer.render(frame([...pending, note('new1'), note('new2', 'KeyJ')], null, 200));
   expect(pool.querySelectorAll('[data-note-id]')).toHaveLength(17);
-  expect(Array.from(pool.children).every((el, i) => el === expanded[i])).toBe(true);
+  expect(pool.children).toHaveLength(expanded.length);
+  expanded.forEach((el, i) => expect(pool.children[i]).toBe(el));
 });
 
 it('uses a 220ms hit burst when the base duration is missing', () => {

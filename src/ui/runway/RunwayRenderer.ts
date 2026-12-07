@@ -5,7 +5,6 @@ import {
   getRowTopYU,
   KEY_HEIGHT_U,
   type KeyDef,
-  type RenderNote,
   type RunwayFrame,
   type FeedbackEvent,
   type ResolvedOsMode,
@@ -14,11 +13,14 @@ import { copy } from '../copy';
 import { primaryNote } from '../components/keyboardController';
 import styles from './runway.module.css';
 
-const POOL_SIZE = 16;
-function makeSlot(pool: HTMLElement) {
+const SLOTS_PER_KEY = 2;
+const MAX_GUIDE_HEIGHT_U = getRowTopYU(4) + KEY_HEIGHT_U / 2;
+function makeSlot(pool: HTMLElement, key: KeyDef, os: ResolvedOsMode) {
   const cap = document.createElement('div');
   cap.className = styles.note!;
-  const legend = document.createTextNode('');
+  cap.dataset.span = String(key.wU);
+  cap.dataset.finger = key.colorToken;
+  const legend = document.createTextNode(key.label[os]);
   cap.append(legend);
   const guide = document.createElement('div');
   guide.className = styles.guide!;
@@ -30,7 +32,7 @@ function makeSlot(pool: HTMLElement) {
     legend,
     guide,
     id: '',
-    code: '',
+    code: key.code,
     yU: 0,
     visible: false,
     opacity: 0,
@@ -51,16 +53,11 @@ function paint(slot: Slot, op: number, guide: number) {
   slot.opacity = op;
   slot.guideOpacity = guide;
 }
-function release(slot: Slot) {
-  paint(slot, 0, 0);
-  slot.id = '';
-  slot.fadeAt = null;
-  delete slot.cap.dataset.noteId;
-}
 export class RunwayRenderer {
   private pool?: HTMLElement;
   private feedback?: HTMLElement;
-  private slots: Slot[] = [];
+  private slotsByCode = new Map<string, Slot[]>();
+  private activeById = new Map<string, Slot>();
   private keys = new Map<string, KeyDef>();
   private warned = new Set<string>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -89,7 +86,6 @@ export class RunwayRenderer {
     this.feedback.dataset.kfFeedbackLayer = '';
     this.feedback.className = styles.feedback!;
     container.append(this.pool, this.feedback);
-    this.slots = Array.from({ length: POOL_SIZE }, () => makeSlot(this.pool!));
     this.readTokens();
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.reducedMotion?.addEventListener('change', this.readTokens);
@@ -99,65 +95,66 @@ export class RunwayRenderer {
     this.os = os ?? (keys.some((k) => k.code === 'Fn') ? 'mac' : 'win');
     this.keys = new Map(keys.filter((k) => !k.isDecor).map((k) => [k.code, k]));
     this.unit = unitPx;
+    this.pool.style.setProperty('--kf-guide-max-h', MAX_GUIDE_HEIGHT_U * unitPx + 'px');
     for (const k of this.keys.values()) {
       const span = '--kf-span-' + String(k.wU).replace('.', '-');
       for (const layer of [this.pool, this.feedback])
         layer.style.setProperty(span, getKeyVisualWidthU(k.wU) * unitPx + 'px');
-      this.pool.style.setProperty(
-        '--kf-guide-row-' + k.row,
-        (getRowTopYU(k.row) + KEY_HEIGHT_U / 2) * unitPx + 'px',
-      );
-    }
-    for (const slot of this.slots) {
-      const key = this.keys.get(slot.code);
-      slot.code = '';
-      if (slot.id && key) {
-        this.applyKey(slot, key);
-        this.position(slot, key, slot.yU);
+      const slots = this.slotsByCode.get(k.code);
+      if (!slots) {
+        const pair = Array.from({ length: SLOTS_PER_KEY }, () => makeSlot(this.pool!, k, this.os));
+        this.slotsByCode.set(k.code, pair);
+        continue;
+      }
+      for (const slot of slots) {
+        if (slot.legend.data !== k.label[this.os]) slot.legend.data = k.label[this.os];
+        if (slot.id) this.position(slot, k, slot.yU);
       }
     }
   }
-  private bind(slot: Slot, note: RenderNote, key: KeyDef) {
-    if (slot.id !== note.id) {
-      slot.id = note.id;
-      slot.cap.dataset.noteId = note.id;
-    }
+  private release(slot: Slot) {
+    paint(slot, 0, 0);
+    this.activeById.delete(slot.id);
+    slot.id = '';
     slot.fadeAt = null;
-    slot.fadeOpacity = 0;
-    slot.fadeGuide = 0;
-    if (slot.code !== key.code) this.applyKey(slot, key);
+    delete slot.cap.dataset.noteId;
   }
-  private applyKey(slot: Slot, key: KeyDef) {
-    slot.code = key.code;
-    slot.cap.dataset.span = String(key.wU);
-    slot.cap.dataset.finger = key.colorToken;
-    slot.guide.dataset.row = String(key.row);
-    slot.legend.data = key.label[this.os];
+  private acquire(key: KeyDef, id: string) {
+    const slots = this.slotsByCode.get(key.code)!;
+    let slot = slots.find((s) => !s.id);
+    if (!slot) {
+      slot = makeSlot(this.pool!, key, this.os);
+      slots.push(slot);
+    }
+    slot.id = id;
+    slot.cap.dataset.noteId = id;
+    this.activeById.set(id, slot);
+    return slot;
   }
   private position(slot: Slot, key: KeyDef, yU: number) {
     slot.yU = yU;
     const u = this.unit;
     const centerY = getRowTopYU(key.row) + KEY_HEIGHT_U / 2;
-    const k = Math.max(0, (centerY - yU - KEY_HEIGHT_U) / centerY);
+    const startY = Math.min(yU + KEY_HEIGHT_U, centerY);
+    const scale = (centerY - startY) / MAX_GUIDE_HEIGHT_U;
     slot.cap.style.transform = `translate3d(${getKeyVisualLeftU(key.xU) * u}px, ${yU * u}px, 0)`;
-    slot.guide.style.transform = `translate3d(${getKeyCenterXU(key.xU, key.wU) * u}px, 0, 0) translateX(-50%) scaleY(${k})`;
+    slot.guide.style.transform = `translate3d(${getKeyCenterXU(key.xU, key.wU) * u}px, ${startY * u}px, 0) translateX(-50%) scaleY(${scale})`;
   }
   render(frame: RunwayFrame) {
     if (!this.unit || !this.pool) return;
     try {
       const primary = primaryNote(frame);
       const live = new Set(frame.notes.map((n) => n.id));
-      for (const slot of this.slots) {
-        if (!slot.id) continue;
+      for (const slot of this.activeById.values()) {
         if (slot.fadeAt !== null) {
           const elapsed = frame.nowMs - slot.fadeAt;
           if (frame.nowMs < slot.fadeAt || elapsed >= this.missMs) {
-            release(slot);
+            this.release(slot);
             continue;
           }
           const fraction = Math.min(1, Math.max(0, 1 - elapsed / this.missMs));
           paint(slot, slot.fadeOpacity * fraction, slot.fadeGuide * fraction);
-        } else if (!live.has(slot.id)) release(slot);
+        } else if (!live.has(slot.id)) this.release(slot);
       }
       for (const note of frame.notes) {
         const key = this.keys.get(note.code);
@@ -168,19 +165,19 @@ export class RunwayRenderer {
           }
           continue;
         }
-        let slot = this.slots.find((s) => s.id === note.id);
+        let slot = this.activeById.get(note.id);
         if (note.status !== 'pending') {
           if (slot && note.status === 'missed' && note.opacity > 0 && slot.visible)
             this.fade(slot, frame.nowMs);
-          else if (slot) release(slot);
+          else if (slot) this.release(slot);
           continue;
         }
-        slot ??= this.slots.find((s) => !s.id);
-        if (!slot) {
-          slot = makeSlot(this.pool);
-          this.slots.push(slot);
+        if (slot && slot.code !== key.code) {
+          this.release(slot);
+          slot = undefined;
         }
-        this.bind(slot, note, key);
+        slot ??= this.acquire(key, note.id);
+        slot.fadeAt = null;
         this.position(slot, key, note.yU);
         const op = Math.max(0, Math.min(1, note.opacity));
         paint(slot, op, (note === primary ? this.primary : this.secondary) * op);
@@ -212,7 +209,7 @@ export class RunwayRenderer {
     if (!this.feedback || event.type !== 'judgment') return;
     const key = this.keys.get(event.code);
     if (!key) return;
-    const slot = this.slots.find((s) => s.id === event.noteId);
+    const slot = this.activeById.get(event.noteId);
     const top = getRowTopYU(key.row) * this.unit;
     if (event.kind !== 'miss' && !event.isBlind) {
       const ghost = document.createElement('div');
@@ -227,7 +224,7 @@ export class RunwayRenderer {
     }
     if (slot) {
       if (event.kind === 'miss' && slot.visible) this.fade(slot, event.atMs);
-      else release(slot);
+      else this.release(slot);
     }
     const pill = document.createElement('div');
     pill.className = styles.judge!;
@@ -245,7 +242,8 @@ export class RunwayRenderer {
     this.pool?.remove();
     this.feedback?.remove();
     this.pool = this.feedback = undefined;
-    this.slots = [];
+    this.slotsByCode.clear();
+    this.activeById.clear();
     this.unit = 0;
     this.keys.clear();
   }

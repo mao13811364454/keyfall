@@ -1,8 +1,158 @@
+import { useMemo } from 'react';
+import {
+  SPEED_CORE_CODES,
+  SPEED_COMMA_PERIOD_CODES,
+  STAGE_KEY_POOLS,
+  STAGE_SPEED_PARAMS,
+  STAGE_6_FAST_BEAT_MS,
+  STAGE_NOTE_COUNT,
+  type StageId,
+  type SpeedLevel,
+  type UserPreferences,
+} from './contracts';
+import { detectOs } from './engine';
+import { compute26KeyHeatmap, formatLocalDate, getRecentCheckIns } from './storage';
+import {
+  copy,
+  roundTitle,
+  DeviceGate,
+  StageLayout,
+  TopBar,
+  KeyboardView,
+  Runway,
+  ReadyPrompt,
+  Hud,
+  PauseOverlay,
+  ResultSheet,
+  LedgerPanel,
+  LiveStatus,
+} from './ui';
+import { useGame } from './hooks/useGame';
+import { useLedger } from './hooks/useLedger';
+
 export default function App() {
+  const { ledger, health, record, updatePreferences, clearProgress, dismissRecovered } = useLedger();
+  const prefs = ledger.preferences;
+  const game = useGame(prefs, record);
+  const { phase, heldHoming } = game;
+  const stages = prefs.lastMode === 'stages';
+  const title = roundTitle(prefs.lastMode, stages ? prefs.lastStage : prefs.lastSpeedLevel);
+  const os = prefs.osMode === 'auto' ? detectOs() : prefs.osMode;
+  const pool = useMemo(
+    () =>
+      stages
+        ? STAGE_KEY_POOLS[prefs.lastStage].codes
+        : [
+            ...SPEED_CORE_CODES,
+            ...(prefs.speedIncludeCommaPeriod ? SPEED_COMMA_PERIOD_CODES : []),
+            ...(prefs.speedIncludeSpace ? ['Space'] : []),
+          ],
+    [stages, prefs.lastStage, prefs.speedIncludeCommaPeriod, prefs.speedIncludeSpace],
+  );
+  const beat =
+    prefs.lastStage === 6 && prefs.lastStageSpeed === 'fast'
+      ? STAGE_6_FAST_BEAT_MS
+      : STAGE_SPEED_PARAMS[prefs.lastStageSpeed].beatMs;
+  const summary = stages
+    ? copy.stageSummary(Math.round((STAGE_NOTE_COUNT * beat) / 1000 + 3))
+    : prefs.lastSpeedLevel === 10
+      ? copy.blindSummary
+      : copy.speedSummary;
+  const heatmap = useMemo(() => compute26KeyHeatmap(ledger.keyStats), [ledger.keyStats]);
+  const today = formatLocalDate(new Date());
+  const checkIns = useMemo(() => getRecentCheckIns(ledger.checkInDates, today), [ledger.checkInDates, today]);
+
+  function preference(change: Partial<UserPreferences>, configure = false) {
+    const next = updatePreferences(change);
+    if (configure) game.configure(next);
+  }
   return (
-    <main>
-      <h1>KeyFall — 极简盲打节奏训练</h1>
-      <p>基础脚手架已就绪，等待引擎与界面模块接入。</p>
-    </main>
+    <>
+      <link rel="icon" href="data:," />
+      <DeviceGate theme={prefs.theme} onRequestPause={game.pause} onStageActiveChange={game.setStageActive}>
+        <div
+          className="kf-shell"
+          onPointerDown={(event) => {
+            // The toggle owns this gesture. The panel's document listener handles other outside clicks.
+            if (
+              game.open &&
+              event.target instanceof Element &&
+              event.target.closest('header button')?.getAttribute('aria-label') === copy.ledger
+            ) {
+              event.stopPropagation();
+            }
+          }}
+        >
+          <TopBar
+            phase={phase}
+            resolvedOs={os}
+            ledger={ledger}
+            health={health}
+            audioAvailable={game.audioAvailable}
+            onSelectMode={(v) => preference({ lastMode: v }, true)}
+            onSelectStage={(v) => preference({ lastStage: v }, true)}
+            onSelectStageSpeed={(v) => preference({ lastStageSpeed: v }, true)}
+            onSelectSpeedLevel={(v) => preference({ lastSpeedLevel: v }, true)}
+            onToggleCommaPeriod={() =>
+              preference({ speedIncludeCommaPeriod: !prefs.speedIncludeCommaPeriod }, true)
+            }
+            onToggleSpace={() => preference({ speedIncludeSpace: !prefs.speedIncludeSpace }, true)}
+            onSetOsMode={(v) => preference({ osMode: v })}
+            onToggleMute={() => preference({ muted: !prefs.muted })}
+            onSetTheme={(v) => preference({ theme: v })}
+            onOpenLedger={game.toggleLedger}
+          />
+          <StageLayout>
+            <KeyboardView ref={game.keyboard} resolvedOs={os} pool={pool} phase={phase} />
+            {(phase === 'playing' || phase === 'paused') && (
+              <Runway ref={game.attachRunway} resolvedOs={os} />
+            )}
+            <ReadyPrompt
+              visible={phase === 'ready'}
+              title={title}
+              summary={summary}
+              resolvedOs={os}
+              pool={pool}
+              heldHoming={heldHoming}
+            />
+            {phase === 'playing' && <Hud ref={game.hud} title={title} />}
+            {phase === 'paused' && <PauseOverlay heldHoming={heldHoming} onAbortRound={game.restart} />}
+            {phase === 'finished' && game.result && (
+              <ResultSheet
+                roundResult={game.result}
+                health={health}
+                heatmap={heatmap}
+                checkIns={checkIns}
+                onOpenLedger={game.toggleLedger}
+                onRestart={game.restart}
+                onNext={() =>
+                  preference(
+                    stages
+                      ? { lastStage: (prefs.lastStage + 1) as StageId }
+                      : { lastSpeedLevel: (prefs.lastSpeedLevel + 1) as SpeedLevel },
+                    true,
+                  )
+                }
+              />
+            )}
+            <div className="kf-footer">{copy.footer}</div>
+          </StageLayout>
+          <LiveStatus phase={phase} result={game.result} />
+          <LedgerPanel
+            open={game.open}
+            phase={phase}
+            ledger={ledger}
+            health={health}
+            heatmap={heatmap}
+            checkIns={checkIns}
+            onCloseLedger={game.closeLedger}
+            onDismissRecoveredNotice={dismissRecovered}
+            onResetProgress={clearProgress}
+            onSetTheme={(v) => preference({ theme: v })}
+            onSetOsMode={(v) => preference({ osMode: v })}
+          />
+        </div>
+      </DeviceGate>
+    </>
   );
 }
