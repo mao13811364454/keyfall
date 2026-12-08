@@ -73,7 +73,12 @@ export class SoundEngine {
   }
 
   private stopVoices() {
-    for (const voice of this.voices) voice.stop(this.context!.currentTime);
+    const now = this.context?.currentTime;
+    if (now === undefined) {
+      this.voices.clear();
+      return;
+    }
+    for (const voice of this.voices) voice.stop(now);
   }
 
   async unlock(): Promise<void> {
@@ -196,16 +201,26 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(ENVELOPE_FLOOR, endTime);
     gain.connect(master);
     const disconnect = () => {
-      source.onended = null;
-      source.disconnect();
-      band?.disconnect();
-      gain.disconnect();
       this.voices.delete(voice);
+      source.onended = null;
+      for (const node of [source, band, gain]) {
+        try {
+          node?.disconnect();
+        } catch {
+          // Keep disconnecting the remaining nodes to silence the voice.
+        }
+      }
     };
     const voice: ActiveVoice = { endTime, peakGain, stop(now) {
       disconnect();
       // An ended source is already stopped; future sources may be cancelled at their start.
-      if (now < endTime) source.stop(Math.max(at, now));
+      if (now < endTime) {
+        try {
+          source.stop(Math.max(at, now));
+        } catch {
+          // Older sources can reject a second stop; the voice is already disconnected.
+        }
+      }
     } };
     source.onended = disconnect;
     source.start(at);

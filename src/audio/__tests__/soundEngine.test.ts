@@ -61,6 +61,29 @@ it('unlocks once, schedules every cue on the master, and releases active and fut
   expect(ctx.sources.length).toBeGreaterThan(before[0]!);
 });
 
+it('silences and releases every hit voice when a second stop throws', async () => {
+  const ctx = new OfflineContext();
+  const createSource = ctx.createOscillator.bind(ctx);
+  vi.spyOn(ctx, 'createOscillator').mockImplementation(() => {
+    const source = createSource();
+    const stop = source.stop.bind(source);
+    source.stop = (at) => {
+      if (source.stopAt !== Infinity) throw new DOMException('Already scheduled to stop', 'InvalidStateError');
+      stop(at);
+    };
+    return source;
+  });
+  const s = withContext(ctx);
+  await s.unlock();
+  s.playHit(1);
+  expect(ctx.sources.filter(voice => voice.output)).toHaveLength(4);
+
+  expect(() => s.setMuted(true)).not.toThrow();
+  expect(ctx.sources.every(voice => !voice.output && voice.onended === null)).toBe(true);
+  expect(ctx.gains.slice(1).every(gain => !gain.output)).toBe(true);
+  expect(ctx.renderUntil(.1).every(sample => sample === 0)).toBe(true);
+});
+
 it.each([undefined, class { constructor() { throw Error('denied'); } }])('degrades silently when the context is inaccessible', async ctor => {
   vi.stubGlobal('AudioContext', ctor);
   vi.stubGlobal('webkitAudioContext', undefined);
