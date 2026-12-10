@@ -59,6 +59,8 @@ export const ledger: LedgerV1 = {
     lastSpeedLevel: 1,
     speedIncludePunctuation: false,
     speedIncludeSpace: false,
+    showFingerGuide: true,
+    fingerGuideSeen: false,
   },
   firstRound: null,
   totalRounds: 0,
@@ -106,6 +108,8 @@ export function topProps(): TopBarProps {
     onSetTheme: vi.fn(),
     onToggleMute: vi.fn(),
     onSetOsMode: vi.fn(),
+    onToggleFingerGuide: vi.fn(),
+    onOpenGuide: vi.fn(),
   };
 }
 export function mediaStub(initial: Record<string, boolean> = {}) {

@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   DECOR_KEY_CODES,
+  FINGER_COLOR_BY_ID,
+  FINGER_HOME_ANCHORS,
   KEYBOARD_WIDTH_U,
   KEY_BY_CODE_MAC,
   KEY_BY_CODE_WIN,
@@ -180,6 +182,30 @@ function groupByRow(layout: readonly KeyDef[]): Map<KeyRow, KeyDef[]> {
 }
 
 describe('60% ANSI 61 键布局与共享几何契约', () => {
+  it('derives the ten ordered home anchors and all nine finger colors from the playable keys', () => {
+    expect(FINGER_HOME_ANCHORS.map(({ slotId, homeCode, fingerId, colorToken }) =>
+      [slotId, homeCode, fingerId, colorToken],
+    )).toEqual([
+      ['L_PINKY', 'KeyA', 'L_PINKY', 'pinky'],
+      ['L_RING', 'KeyS', 'L_RING', 'ring'],
+      ['L_MIDDLE', 'KeyD', 'L_MIDDLE', 'middle'],
+      ['L_INDEX', 'KeyF', 'L_INDEX', 'leftIndex'],
+      ['L_THUMB', 'Space', 'THUMB', 'thumb'],
+      ['R_THUMB', 'Space', 'THUMB', 'thumb'],
+      ['R_INDEX', 'KeyJ', 'R_INDEX', 'rightIndex'],
+      ['R_MIDDLE', 'KeyK', 'R_MIDDLE', 'middle'],
+      ['R_RING', 'KeyL', 'R_RING', 'ring'],
+      ['R_PINKY', 'Semicolon', 'R_PINKY', 'pinky'],
+    ]);
+    for (const { homeCode, fingerId, colorToken } of FINGER_HOME_ANCHORS) {
+      expect(PLAYABLE_KEY_MAP.get(homeCode)).toMatchObject({ fingerId, colorToken });
+    }
+    expect(FINGER_COLOR_BY_ID).toEqual({
+      L_PINKY: 'pinky', L_RING: 'ring', L_MIDDLE: 'middle', L_INDEX: 'leftIndex',
+      THUMB: 'thumb', R_INDEX: 'rightIndex', R_MIDDLE: 'middle', R_RING: 'ring', R_PINKY: 'pinky',
+    });
+  });
+
   it.each<ResolvedOsMode>(['mac', 'win'])(
     '%s 平台返回精确 61 键且 5 行每行宽度之和精确等于 15.0u',
     (osMode) => {

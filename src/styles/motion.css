@@ -79,3 +79,40 @@
   from { opacity: 1; }
   to { opacity: 0; }
 }
+
+.kf-hand-layer {
+  transition:
+    opacity var(--kf-dur-hand-fade) var(--kf-ease-standard),
+    visibility var(--kf-dur-hand-fade) var(--kf-ease-standard);
+}
+.kf-hand-layer[data-enabled='false'] {
+  opacity: var(--kf-hand-hidden-opacity);
+  visibility: hidden;
+}
+.kf-hand-layer[data-blind-suppressed='true'] {
+  opacity: var(--kf-hand-hidden-opacity);
+  visibility: hidden;
+  transition: none;
+}
+.kf-hand-finger-halo {
+  transition:
+    opacity var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    stroke-opacity var(--kf-dur-hand-switch) var(--kf-ease-standard);
+}
+.kf-hand-finger-body {
+  transition:
+    fill-opacity var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    stroke var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    stroke-opacity var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    stroke-width var(--kf-dur-hand-switch) var(--kf-ease-standard);
+}
+.kf-hand-finger-tip {
+  transition:
+    stroke var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    stroke-opacity var(--kf-dur-hand-switch) var(--kf-ease-standard);
+}
+.kf-hand-hint-item {
+  transition:
+    opacity var(--kf-dur-hand-switch) var(--kf-ease-standard),
+    visibility var(--kf-dur-hand-switch) var(--kf-ease-standard);
+}

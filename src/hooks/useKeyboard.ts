@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from 'react';
-import { DECOR_KEY_CODES, PLAYABLE_KEY_MAP } from '../contracts';
+import { DECOR_KEY_CODES, PLAYABLE_KEY_MAP, type ActivePanel } from '../contracts';
 import type { GameEngine } from '../engine';
 
 const controls =
@@ -10,7 +10,7 @@ const stageKeys = new Set(['Space', 'Slash', 'Quote', 'Backspace', 'Enter']);
 export function useKeyboard(
   engine: GameEngine,
   active: RefObject<boolean>,
-  ledgerOpen: boolean,
+  panel: RefObject<ActivePanel>,
   syncInput: () => void,
   pause: () => void,
 ) {
@@ -18,15 +18,23 @@ export function useKeyboard(
     function down(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const { code } = event;
+      const activePanel = panel.current;
       const focused =
         document.activeElement?.closest(controls) ||
         (event.target instanceof Element && event.target.closest(controls));
       if (focused && nativeKeys.has(code)) return;
       if (focused && code === 'Escape') {
-        if (!ledgerOpen && engine.phase === 'playing') pause();
+        if (activePanel === 'none' && engine.phase === 'playing') pause();
         return;
       }
-      if (ledgerOpen || !active.current || document.hidden) return;
+      if (!active.current || document.hidden || activePanel === 'ledger') return;
+      if (activePanel === 'guide') {
+        if (engine.phase === 'ready' && !event.repeat && (code === 'KeyF' || code === 'KeyJ')) {
+          engine.handleKeyDown(code);
+          syncInput();
+        }
+        return;
+      }
       if (engine.phase !== 'finished' && stageKeys.has(code)) event.preventDefault();
       if (event.repeat) return;
       if (code === 'Escape') {
@@ -53,5 +61,5 @@ export function useKeyboard(
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [engine, active, ledgerOpen, syncInput, pause]);
+  }, [engine, active, panel, syncInput, pause]);
 }

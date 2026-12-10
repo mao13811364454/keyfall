@@ -3,6 +3,7 @@ export type StageId = 1 | 2 | 3 | 4 | 5 | 6;
 export type StageSpeed = 'slow' | 'medium' | 'fast';
 export type SpeedLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type GamePhase = 'ready' | 'playing' | 'paused' | 'finished';
+export type ActivePanel = 'none' | 'ledger' | 'guide';
 
 export type OsMode = 'auto' | 'mac' | 'win';
 export type ResolvedOsMode = 'mac' | 'win';
@@ -28,6 +29,17 @@ export type FingerColorToken =
   | 'rightIndex'
   | 'thumb'
   | 'neutral';
+
+export type FingerSlotId =
+  | 'L_PINKY' | 'L_RING' | 'L_MIDDLE' | 'L_INDEX' | 'L_THUMB'
+  | 'R_THUMB' | 'R_INDEX' | 'R_MIDDLE' | 'R_RING' | 'R_PINKY';
+
+export interface FingerHomeAnchor {
+  readonly slotId: FingerSlotId;
+  readonly fingerId: FingerId;
+  readonly homeCode: string;
+  readonly colorToken: Exclude<FingerColorToken, 'neutral'>;
+}
 
 export type JudgmentKind = 'hit' | 'miss';
 export type ComboTier = 'none' | 'good' | 'perfect';
@@ -106,6 +118,13 @@ export interface RunwayFrame {
   hud: HudSnapshot;
 }
 
+export interface HandGuideController {
+  render(frame: RunwayFrame): void;
+  setPhase(phase: GamePhase): void;
+  setFullBlind(isFullBlind: boolean): void;
+  onFeedback(event: FeedbackEvent): void;
+}
+
 export type FeedbackEvent =
   | {
       type: 'judgment';
@@ -159,6 +178,8 @@ export interface UserPreferences {
   lastSpeedLevel: SpeedLevel;
   speedIncludePunctuation: boolean;
   speedIncludeSpace: boolean;
+  showFingerGuide: boolean;
+  fingerGuideSeen: boolean;
 }
 
 export interface FirstRoundRecord {

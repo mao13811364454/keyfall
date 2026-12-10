@@ -2,6 +2,7 @@ import { afterEach, it, expect, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { createRef } from 'react';
 import {
+  FINGER_HOME_ANCHORS,
   getKeyboardLayout,
   getKeyDef,
   getKeyCenterXU,
@@ -12,11 +13,18 @@ import {
   SPEED_CORE_CODES,
   SPEED_LEVEL_PARAMS,
   type FeedbackEvent,
+  type FingerId,
+  type HandGuideController,
   type ResolvedOsMode,
+  type RoundConfig,
 } from '../../contracts';
+import { GameEngine, generateChart } from '../../engine';
 import {
+  copy,
   StageLayout,
   KeyboardView,
+  HandGuideOverlay,
+  isHandGuideBlindSuppressed,
   Runway,
   RunwayRenderer,
   Hud,
@@ -485,4 +493,275 @@ it.each([1, 0.5, 0])('releases blind glyph at opacity %s and bursts at the input
   const active = feedback.querySelectorAll<HTMLElement>('[data-active]');
   expect(active).toHaveLength(1);
   expect(active[0]!.style.transform).toBe(`translate3d(${getKeyVisualLeftU(getKeyDef('KeyF')!.xU)*36}px, 40.5px, 0)`);
+});
+
+function setupHand(enabled = true, isFullBlind = false) {
+  const handRef = createRef<HandGuideController>();
+  const { container, rerender } = render(
+    <StageLayout unitPx={50}>
+      <HandGuideOverlay ref={handRef} enabled={enabled} isFullBlind={isFullBlind} />
+    </StageLayout>,
+  );
+  const layer = container.querySelector<HTMLElement>('.kf-hand-layer')!;
+  return {
+    hand: handRef.current!,
+    layer,
+    container,
+    rerender: (nextEnabled: boolean, nextFullBlind = isFullBlind) =>
+      rerender(
+        <StageLayout unitPx={50}>
+          <HandGuideOverlay ref={handRef} enabled={nextEnabled} isFullBlind={nextFullBlind} />
+        </StageLayout>,
+      ),
+  };
+}
+
+it('V1.2 HandGuideOverlay renders 10 fingers, 6 palm lines, 9 hint slots, and activates every FingerId including Space dual-thumb', () => {
+  const { hand, layer } = setupHand(true, false);
+  const fingers = [...layer.querySelectorAll<Element>('.kf-hand-finger')];
+  expect(fingers).toHaveLength(10);
+  expect(
+    fingers.map((el) => [
+      el.getAttribute('data-slot-id'),
+      el.getAttribute('data-finger-id'),
+      el.getAttribute('data-finger'),
+    ]),
+  ).toEqual(FINGER_HOME_ANCHORS.map((a) => [a.slotId, a.fingerId, a.colorToken]));
+  expect(layer.querySelectorAll('.kf-hand-finger-halo')).toHaveLength(10);
+  expect(layer.querySelectorAll('.kf-hand-finger-body')).toHaveLength(10);
+  expect(layer.querySelectorAll('.kf-hand-finger-tip')).toHaveLength(10);
+  expect(layer.querySelectorAll('.kf-hand-palm')).toHaveLength(6);
+  expect(layer.querySelectorAll('.kf-hand-hint-item')).toHaveLength(9);
+
+  hand.setPhase('playing');
+  const cases: readonly [string, FingerId, readonly string[]][] = [
+    ['KeyA', 'L_PINKY', ['L_PINKY']],
+    ['KeyS', 'L_RING', ['L_RING']],
+    ['KeyD', 'L_MIDDLE', ['L_MIDDLE']],
+    ['KeyG', 'L_INDEX', ['L_INDEX']],
+    ['Space', 'THUMB', ['L_THUMB', 'R_THUMB']],
+    ['KeyH', 'R_INDEX', ['R_INDEX']],
+    ['KeyK', 'R_MIDDLE', ['R_MIDDLE']],
+    ['KeyL', 'R_RING', ['R_RING']],
+    ['Backspace', 'R_PINKY', ['R_PINKY']],
+    ['Enter', 'R_PINKY', ['R_PINKY']],
+  ];
+  for (const [code, expectedFinger, expectedSlots] of cases) {
+    hand.render(frame([note('n-' + code, code)]));
+    const activeFingers = [...layer.querySelectorAll('.kf-hand-finger[data-active="true"]')];
+    expect(activeFingers.map((el) => el.getAttribute('data-slot-id'))).toEqual(expectedSlots);
+    expect(activeFingers.every((el) => el.getAttribute('data-finger-id') === expectedFinger)).toBe(true);
+    const activeHints = [...layer.querySelectorAll('.kf-hand-hint-item[data-active="true"]')];
+    expect(activeHints).toHaveLength(1);
+    expect(activeHints[0]!.getAttribute('data-finger-hint-id')).toBe(expectedFinger);
+    expect(activeHints[0]!.textContent).toBe(copy.fingerNames[expectedFinger]);
+  }
+
+  // Empty frame / invalid primary resets to rest; judgment clears target; wrongKey keeps active finger
+  hand.render(frame([], null));
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+  hand.render(frame([note('t1', 'KeyF')], 't1'));
+  expect(layer.querySelectorAll('.kf-hand-finger[data-active="true"]')).toHaveLength(1);
+  hand.onFeedback({ type: 'wrongKey', code: 'KeyJ', attributedTargetCode: 'KeyF', atMs: 10 });
+  expect(layer.querySelectorAll('.kf-hand-finger[data-active="true"]')).toHaveLength(1);
+  hand.onFeedback(judgment('hit', false, 't1'));
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+  hand.render(frame([note('t2', 'KeyF')], 'unknown'));
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+});
+
+it('V1.2 suppresses hand guide on first blind frame (#45), between-frames pause, and enforces order-independent phase priority', () => {
+  const { hand, layer, rerender } = setupHand(true, false);
+  hand.setPhase('playing');
+
+  // Visible active #44 before blind tail
+  hand.render(frame([note('44', 'KeyF')], '44'));
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('false');
+  expect(layer.querySelectorAll('.kf-hand-finger[data-active="true"]')).toHaveLength(1);
+  expect(layer.querySelectorAll('.kf-hand-hint-item[data-active="true"]')).toHaveLength(1);
+
+  // Transition frame: #44 still primary + #45 blind pending -> immediately suppressed
+  const transitionFrame = {
+    nowMs: 50000,
+    primaryTargetNoteId: '44',
+    notes: [note('44', 'KeyF'), note('45', 'KeyJ', { isBlind: true, status: 'pending' })],
+    hud: { ...hud, blindPhase: 'tail' as const },
+  };
+  expect(isHandGuideBlindSuppressed(transitionFrame)).toBe(true);
+  hand.render(transitionFrame);
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+  // Even when hud.blindPhase is 'none', a pending blind note suppresses immediately
+  hand.setPhase('ready');
+  hand.setPhase('playing');
+  hand.render(frame([note('44', 'KeyF')], '44'));
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('false');
+  hand.render({
+    nowMs: 50000,
+    primaryTargetNoteId: '44',
+    notes: [note('44', 'KeyF'), note('45', 'KeyJ', { isBlind: true, status: 'pending' })],
+    hud: { ...hud, blindPhase: 'none' },
+  });
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+  // Real GameEngine Mode 1: between-frames pause right after #45 spawnTimeMs (both call orders)
+  const stageConfig: RoundConfig = {
+    mode: 'stages',
+    stage: 1,
+    stageSpeed: 'medium',
+    speedLevel: 1,
+    speedIncludePunctuation: false,
+    speedIncludeSpace: false,
+  };
+  const stageChart = generateChart(stageConfig, 42);
+  const firstBlind = stageChart.notes.find((n) => n.isBlind)!;
+  expect(firstBlind).toBeDefined();
+
+  for (const order of ['renderFirst', 'phaseFirst'] as const) {
+    const engine = new GameEngine(stageConfig, { chartFactory: () => stageChart });
+    engine.handleKeyDown('KeyF', 0);
+    engine.handleKeyDown('KeyJ', 0);
+    engine.handleKeyUp('KeyF');
+    engine.handleKeyUp('KeyJ');
+    expect(engine.phase).toBe('playing');
+
+    hand.setFullBlind(false);
+    hand.setPhase('playing');
+    // Render last non-blind frame BEFORE #45 spawns
+    const preBlindFrame = engine.frame(firstBlind.spawnTimeMs - 20);
+    expect(isHandGuideBlindSuppressed(preBlindFrame)).toBe(false);
+    hand.render(preBlindFrame);
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('false');
+
+    // Skip rAF, advance directly past #45 spawnTimeMs and pause
+    engine.pause(firstBlind.spawnTimeMs + 10);
+    expect(engine.phase).toBe('paused');
+    const frozen = engine.frame(firstBlind.spawnTimeMs + 10);
+    expect(isHandGuideBlindSuppressed(frozen)).toBe(true);
+
+    if (order === 'renderFirst') {
+      hand.render(frozen);
+      hand.setPhase('paused');
+    } else {
+      hand.setPhase('paused');
+      hand.render(frozen);
+    }
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+    expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+    // Toggling enabled=true during blind suppression keeps data-blind-suppressed="true"
+    rerender(false, false);
+    rerender(true, false);
+    expect(layer.getAttribute('data-enabled')).toBe('true');
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+  }
+
+  // Real GameEngine Mode 1 finish: both call orders restore blindSuppressed=false
+  const finishEngine = new GameEngine(stageConfig, { chartFactory: () => stageChart });
+  finishEngine.handleKeyDown('KeyF', 0);
+  finishEngine.handleKeyDown('KeyJ', 0);
+  finishEngine.handleKeyUp('KeyF');
+  finishEngine.handleKeyUp('KeyJ');
+  const lastNote = stageChart.notes.at(-1)!;
+  const lastFrame = finishEngine.frame(lastNote.hitTimeMs + 50);
+  expect(finishEngine.phase).toBe('finished');
+  expect(lastFrame.hud.blindPhase).toBe('tail');
+
+  for (const order of ['renderFirst', 'phaseFirst'] as const) {
+    hand.setFullBlind(false);
+    hand.setPhase('playing');
+    hand.render(transitionFrame);
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+    if (order === 'renderFirst') {
+      hand.render(lastFrame);
+      hand.setPhase('finished');
+    } else {
+      hand.setPhase('finished');
+      hand.render(lastFrame);
+    }
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('false');
+    expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+  }
+
+  // Real GameEngine Mode 2 Level 10: stays suppressed across ready/playing/paused/finished regardless of call order
+  const speed10Config: RoundConfig = {
+    mode: 'speed',
+    stage: 1,
+    stageSpeed: 'medium',
+    speedLevel: 10,
+    speedIncludePunctuation: false,
+    speedIncludeSpace: false,
+  };
+  const speed10Chart = generateChart(speed10Config, 99);
+  const s10 = new GameEngine(speed10Config, { chartFactory: () => speed10Chart });
+  hand.setFullBlind(true);
+  hand.setPhase('ready');
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+
+  s10.handleKeyDown('KeyF', 0);
+  s10.handleKeyDown('KeyJ', 0);
+  s10.handleKeyUp('KeyF');
+  s10.handleKeyUp('KeyJ');
+  hand.setPhase('playing');
+  hand.render(s10.frame(speed10Chart.leadInMs + 500));
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+  expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+
+  s10.pause(speed10Chart.leadInMs + 600);
+  hand.render(s10.frame(speed10Chart.leadInMs + 600));
+  hand.setPhase('paused');
+  expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+
+  s10.handleKeyDown('KeyF', speed10Chart.leadInMs + 700);
+  s10.handleKeyDown('KeyJ', speed10Chart.leadInMs + 700);
+  s10.handleKeyUp('KeyF');
+  s10.handleKeyUp('KeyJ');
+  hand.setPhase('playing');
+  const s10End = s10.frame(speed10Chart.roundEndMs! + 200);
+  expect(s10.phase).toBe('finished');
+  for (const order of ['renderFirst', 'phaseFirst'] as const) {
+    if (order === 'renderFirst') {
+      hand.render(s10End);
+      hand.setPhase('finished');
+    } else {
+      hand.setPhase('finished');
+      hand.render(s10End);
+    }
+    expect(layer.getAttribute('data-blind-suppressed')).toBe('true');
+    expect(layer.querySelectorAll('[data-active="true"]')).toHaveLength(0);
+  }
+});
+
+it('V1.2 HandGuideController performs zero DOM mutations, zero layout reads across 1000 frames, and zero attribute writes on identical frames', () => {
+  const { hand, layer } = setupHand(true, false);
+  hand.setPhase('playing');
+  const observer = new MutationObserver(() => {});
+  observer.observe(layer, { subtree: true, childList: true, characterData: true });
+  const reads = [
+    vi.spyOn(Element.prototype, 'getBoundingClientRect'),
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get'),
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get'),
+    vi.spyOn(window, 'getComputedStyle'),
+  ];
+  const codes = ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon'];
+  for (let i = 0; i < 1000; i++) {
+    const code = codes[i % codes.length]!;
+    hand.render(frame([note('n' + i, code)], 'n' + i, i * 16));
+  }
+  for (const spy of reads) expect(spy).not.toHaveBeenCalled();
+  expect(observer.takeRecords()).toHaveLength(0);
+  observer.disconnect();
+
+  // 100 identical frames -> 0 DOM attribute writes
+  const sameFrame = frame([note('steady', 'KeyF')], 'steady', 16000);
+  hand.render(sameFrame);
+  const setAttr = vi.spyOn(Element.prototype, 'setAttribute');
+  const removeAttr = vi.spyOn(Element.prototype, 'removeAttribute');
+  for (let i = 0; i < 100; i++) hand.render(sameFrame);
+  expect(setAttr).not.toHaveBeenCalled();
+  expect(removeAttr).not.toHaveBeenCalled();
 });

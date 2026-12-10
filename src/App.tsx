@@ -19,6 +19,8 @@ import {
   StageLayout,
   TopBar,
   KeyboardView,
+  HandGuideOverlay,
+  PostureGuideModal,
   Runway,
   ReadyPrompt,
   Hud,
@@ -31,11 +33,18 @@ import { useGame } from './hooks/useGame';
 import { useLedger } from './hooks/useLedger';
 
 export default function App() {
-  const { ledger, health, record, updatePreferences, clearProgress, dismissRecovered } = useLedger();
+  const { ledger, health, initialRecovered, record, updatePreferences, clearProgress, dismissRecovered } =
+    useLedger();
   const prefs = ledger.preferences;
-  const game = useGame(prefs, record);
+  const game = useGame(prefs, record, {
+    totalRounds: ledger.totalRounds,
+    loadedFrom: health.loadedFrom,
+    initialRecovered,
+    onMarkGuideSeen: () => updatePreferences({ fingerGuideSeen: true }),
+  });
   const { phase, heldHoming } = game;
   const stages = prefs.lastMode === 'stages';
+  const isFullBlind = prefs.lastMode === 'speed' && prefs.lastSpeedLevel === 10;
   const title = roundTitle(prefs.lastMode, stages ? prefs.lastStage : prefs.lastSpeedLevel);
   const os = prefs.osMode === 'auto' ? detectOs() : prefs.osMode;
   const pool = useMemo(
@@ -73,12 +82,12 @@ export default function App() {
         <div
           className="kf-shell"
           onPointerDown={(event) => {
-            // The toggle owns this gesture. The panel's document listener handles other outside clicks.
-            if (
-              game.open &&
-              event.target instanceof Element &&
-              event.target.closest('header button')?.getAttribute('aria-label') === copy.ledger
-            ) {
+            // The toggle owns this gesture. The panel/modal document listener handles other outside clicks.
+            const label =
+              event.target instanceof Element
+                ? event.target.closest('header button')?.getAttribute('aria-label')
+                : null;
+            if ((game.open || game.guideOpen) && (label === copy.ledger || label === copy.postureGuide)) {
               event.stopPropagation();
             }
           }}
@@ -98,12 +107,19 @@ export default function App() {
             }
             onToggleSpace={() => preference({ speedIncludeSpace: !prefs.speedIncludeSpace }, true)}
             onSetOsMode={(v) => preference({ osMode: v })}
+            onToggleFingerGuide={() => preference({ showFingerGuide: !prefs.showFingerGuide })}
+            onOpenGuide={game.toggleGuide}
             onToggleMute={() => preference({ muted: !prefs.muted })}
             onSetTheme={(v) => preference({ theme: v })}
             onOpenLedger={game.toggleLedger}
           />
           <StageLayout>
             <KeyboardView ref={game.keyboard} resolvedOs={os} pool={pool} phase={phase} />
+            <HandGuideOverlay
+              ref={game.attachHandGuide}
+              enabled={prefs.showFingerGuide}
+              isFullBlind={isFullBlind}
+            />
             {(phase === 'playing' || phase === 'paused') && (
               <Runway ref={game.attachRunway} resolvedOs={os} />
             )}
@@ -116,8 +132,10 @@ export default function App() {
               heldHoming={heldHoming}
             />
             {phase === 'playing' && <Hud ref={game.hud} title={title} />}
-            {phase === 'paused' && <PauseOverlay heldHoming={heldHoming} onAbortRound={game.restart} />}
-            {phase === 'finished' && game.result && (
+            {phase === 'paused' && !game.guideOpen && (
+              <PauseOverlay heldHoming={heldHoming} onAbortRound={game.restart} />
+            )}
+            {phase === 'finished' && game.result && !game.guideOpen && (
               <ResultSheet
                 roundResult={game.result}
                 health={health}
@@ -135,6 +153,12 @@ export default function App() {
                 }
               />
             )}
+            <PostureGuideModal
+              open={game.guideOpen}
+              phase={phase}
+              heldHoming={heldHoming}
+              onClose={game.closeGuide}
+            />
             <div className="kf-footer">{copy.footer}</div>
           </StageLayout>
           <LiveStatus phase={phase} result={game.result} />

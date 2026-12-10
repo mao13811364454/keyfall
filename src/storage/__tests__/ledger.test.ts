@@ -14,6 +14,102 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+const V10_JSON = `{
+  "schemaVersion": 1,
+  "preferences": {
+    "osMode": "auto", "theme": "system", "muted": false, "lastMode": "stages",
+    "lastStage": 1, "lastStageSpeed": "medium", "lastSpeedLevel": 1,
+    "speedIncludeCommaPeriod": true, "speedIncludeSpace": false
+  },
+  "totalRounds": 3,
+  "firstRound": {"recordedAt":"2027-12-01","mode":"stages","stageOrLevel":1,"accuracy":0.9,"kpm":45},
+  "checkInDates": ["2028-03-01", "2027-12-01", "2028-02-20"],
+  "masteredStages": [3, 1], "perfectStages": [3],
+  "masteredSpeedLevels": [5, 2], "perfectSpeedLevels": [2],
+  "keyStats": {
+    "KeyF": {"attempts":10,"hits":9,"perfects":8,"ewmaAbsErrorMs":42},
+    "KeyD": {"attempts":10,"hits":9,"perfects":2,"ewmaAbsErrorMs":145},
+    "KeyJ": {"attempts":3,"hits":0,"perfects":0,"ewmaAbsErrorMs":0}
+  }
+}`;
+
+const V11_EMPTY_JSON = `{
+  "schemaVersion": 1,
+  "preferences": {
+    "osMode": "auto", "theme": "system", "muted": false, "lastMode": "stages",
+    "lastStage": 1, "lastStageSpeed": "medium", "lastSpeedLevel": 1,
+    "speedIncludePunctuation": false, "speedIncludeSpace": false
+  },
+  "totalRounds": 0, "firstRound": null, "checkInDates": [],
+  "masteredStages": [], "perfectStages": [], "masteredSpeedLevels": [], "perfectSpeedLevels": [],
+  "keyStats": {}
+}`;
+
+const V11_HISTORY = {
+  ...JSON.parse(V11_EMPTY_JSON),
+  totalRounds: 2, firstRound: { recordedAt: '2028-03-01', mode: 'stages', stageOrLevel: 1, accuracy: .9, kpm: 45 },
+  checkInDates: ['2028-03-01'],
+  masteredStages: [1, 3], perfectStages: [3], masteredSpeedLevels: [2, 5], perfectSpeedLevels: [2],
+  keyStats: { KeyF: { attempts: 10, hits: 9, ewmaReactionMs: 125, legacyPerfects: 8, legacyEwmaAbsErrorMs: 42 },
+    KeyJ: { attempts: 3, hits: 2, ewmaReactionMs: 97 } },
+};
+
+function withPreferences(raw: string, guidePreferences: Record<string, unknown>) {
+  const legacy = JSON.parse(raw);
+  return JSON.stringify({ ...legacy, preferences: { ...legacy.preferences, ...guidePreferences } });
+}
+
+it('defaults to the visible hand guide and preserves both preferences on save and reset', () => {
+  const { ledger, health } = loadLedger();
+  expect(health.loadedFrom).toBe('empty');
+  expect(ledger.preferences).toMatchObject({ showFingerGuide: true, fingerGuideSeen: false });
+  ledger.preferences.showFingerGuide = false;
+  ledger.preferences.fingerGuideSeen = true;
+  expect(saveLedger(ledger)).toEqual({ ok: true });
+  expect(loadLedger().ledger).toEqual(ledger);
+  expect(resetProgress({ ...ledger, totalRounds: 2 })).toEqual(ledger);
+});
+
+it.each([
+  ['V1.0 history', V10_JSON, true, true],
+  ['V1.1 empty', V11_EMPTY_JSON, true, false],
+  ['V1.1 history', JSON.stringify(V11_HISTORY), true, true],
+  ['V1.1 empty with visibility only', withPreferences(V11_EMPTY_JSON, { showFingerGuide: false }), false, false],
+  ['V1.1 history with visibility only', withPreferences(JSON.stringify(V11_HISTORY), { showFingerGuide: false }), false, true],
+  ['V1.1 empty with seen only', withPreferences(V11_EMPTY_JSON, { fingerGuideSeen: true }), true, true],
+  ['V1.1 history with seen explicitly false', withPreferences(JSON.stringify(V11_HISTORY), { fingerGuideSeen: false }), true, false],
+] as const)('loads %s twice without writing and preserves its data on preference save', (_, raw, showFingerGuide, fingerGuideSeen) => {
+  localStorage.setItem(LEDGER_STORAGE_KEY, raw);
+  const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+  const loaded = loadLedger();
+  expect(loaded.health.loadedFrom).toBe('stored');
+  expect(loaded.ledger.preferences).toMatchObject({ showFingerGuide, fingerGuideSeen });
+  expect(loadLedger()).toEqual(loaded);
+  expect(write).not.toHaveBeenCalled();
+  expect(localStorage.getItem(LEDGER_STORAGE_KEY)).toBe(raw);
+
+  const next = { ...loaded.ledger, preferences: { ...loaded.ledger.preferences, showFingerGuide: !showFingerGuide, fingerGuideSeen: true } };
+  expect(saveLedger(next)).toEqual({ ok: true });
+  expect(loadLedger().ledger).toEqual(next);
+  const { preferences: _preferences, keyStats, ...expectedHistory } = JSON.parse(raw);
+  expect(loadLedger().ledger).toMatchObject(expectedHistory);
+  if (raw !== V10_JSON) expect(loadLedger().ledger.keyStats).toEqual(keyStats);
+});
+
+it.each([
+  ['showFingerGuide', 1], ['showFingerGuide', 'true'], ['showFingerGuide', null],
+  ['fingerGuideSeen', 1], ['fingerGuideSeen', 'true'], ['fingerGuideSeen', null],
+] as const)('recovers a non-boolean %s (%j) without writing', (key, value) => {
+  const raw = withPreferences(V11_EMPTY_JSON, { [key]: value });
+  localStorage.setItem(LEDGER_STORAGE_KEY, raw);
+  const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+  const loaded = loadLedger();
+  expect(loaded.health.loadedFrom).toBe('recovered');
+  expect(loaded.ledger).toEqual(createDefaultLedger());
+  expect(write).not.toHaveBeenCalled();
+  expect(localStorage.getItem(LEDGER_STORAGE_KEY)).toBe(raw);
+});
+
 it.each([false, true])('records wrong then corrected A and round-trips the ledger (blind %s)', blind => {
   const events: FeedbackEvent[] = [];
   const engine = running(fixture(['KeyA'], blind), { onFeedback: e => events.push(e) });
@@ -132,26 +228,17 @@ it('resolves the platform in signal priority order with a Windows default', () =
 
 it('preserves distinct V1.0 timing histories across read, preference save, miss and first real hit', () => {
   const defaults = createDefaultLedger();
-  const { speedIncludePunctuation: _punctuation, ...preferences } = defaults.preferences;
-  const history = {
-    totalRounds: 8, checkInDates: ['2027-12-01', '2028-02-20', '2028-03-01'],
-    firstRound: { recordedAt: '2027-12-01', mode: 'stages', stageOrLevel: 1, accuracy: .9, kpm: 45 },
-    masteredStages: [1, 3], perfectStages: [3], masteredSpeedLevels: [2, 5], perfectSpeedLevels: [2],
-  };
-  const old = { ...defaults, ...history, preferences: { ...preferences, speedIncludeCommaPeriod: true },
-    keyStats: {
-      KeyF: { attempts: 10, hits: 9, perfects: 8, ewmaAbsErrorMs: 42 },
-      KeyD: { attempts: 10, hits: 9, perfects: 2, ewmaAbsErrorMs: 145 },
-      KeyJ: { attempts: 3, hits: 0, perfects: 0, ewmaAbsErrorMs: 0 },
-    } };
-  const raw = JSON.stringify(old);
+  const { keyStats: _oldStats, preferences: _oldPreferences, ...history } = JSON.parse(V10_JSON);
+  const raw = V10_JSON;
   localStorage.setItem(LEDGER_STORAGE_KEY, raw);
   const expectedStats = {
     KeyF: { attempts: 10, hits: 9, ewmaReactionMs: null, legacyPerfects: 8, legacyEwmaAbsErrorMs: 42 },
     KeyD: { attempts: 10, hits: 9, ewmaReactionMs: null, legacyPerfects: 2, legacyEwmaAbsErrorMs: 145 },
     KeyJ: { attempts: 3, hits: 0, ewmaReactionMs: null, legacyPerfects: 0, legacyEwmaAbsErrorMs: 0 },
   };
-  const expected = { ...defaults, ...history, preferences: { ...preferences, speedIncludePunctuation: true }, keyStats: expectedStats };
+  const expected = { ...defaults, ...history,
+    preferences: { ...defaults.preferences, speedIncludePunctuation: true, showFingerGuide: true, fingerGuideSeen: true },
+    keyStats: expectedStats };
   const stored = { storage: 'ok', loadedFrom: 'stored', lastSaveOk: true };
   const read = loadLedger();
   expect(read).toEqual({ ledger: expected, health: stored });

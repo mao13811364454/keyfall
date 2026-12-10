@@ -13,6 +13,7 @@ export function createDefaultLedger(): LedgerV1 {
     preferences: {
       osMode: 'auto', theme: 'system', muted: false, lastMode: 'stages', lastStage: 1,
       lastStageSpeed: 'medium', lastSpeedLevel: 1, speedIncludePunctuation: false, speedIncludeSpace: false,
+      showFingerGuide: true, fingerGuideSeen: false,
     },
     firstRound: null, totalRounds: 0, keyStats: {}, checkInDates: [],
     masteredStages: [], perfectStages: [], masteredSpeedLevels: [], perfectSpeedLevels: [],
@@ -36,7 +37,8 @@ function validPreferences(v: unknown): v is UserPreferences {
     (v.theme === 'system' || v.theme === 'light' || v.theme === 'dark') && typeof v.muted === 'boolean' &&
     (v.lastMode === 'stages' || v.lastMode === 'speed') && level(v.lastStage, 6) && level(v.lastSpeedLevel, 10) &&
     (v.lastStageSpeed === 'slow' || v.lastStageSpeed === 'medium' || v.lastStageSpeed === 'fast') &&
-    typeof v.speedIncludeSpace === 'boolean' && typeof v.speedIncludePunctuation === 'boolean';
+    typeof v.speedIncludeSpace === 'boolean' && typeof v.speedIncludePunctuation === 'boolean' &&
+    typeof v.showFingerGuide === 'boolean' && typeof v.fingerGuideSeen === 'boolean';
 }
 
 function validFirst(v: unknown): v is FirstRoundRecord | null {
@@ -79,9 +81,9 @@ function parseLedger(v: unknown): LedgerV1 | null {
         /^\d{4}-\d{2}-\d{2}$/.test(d) && d === localDayOffset(d, 0)) ||
       !validLevels(v.masteredStages, 6) || !validLevels(v.perfectStages, 6) ||
       !validLevels(v.masteredSpeedLevels, 10) || !validLevels(v.perfectSpeedLevels, 10)) return null;
-  const { speedIncludeCommaPeriod, ...prefs } = v.preferences;
+  const { speedIncludeCommaPeriod, showFingerGuide = true, fingerGuideSeen = v.totalRounds > 0, ...prefs } = v.preferences;
   const preferences = { ...prefs, speedIncludePunctuation: typeof prefs.speedIncludePunctuation === 'boolean'
-    ? prefs.speedIncludePunctuation : speedIncludeCommaPeriod };
+    ? prefs.speedIncludePunctuation : speedIncludeCommaPeriod, showFingerGuide, fingerGuideSeen };
   if (!validPreferences(preferences)) return null;
   const keyStats: LedgerV1['keyStats'] = {};
   for (const [code, raw] of Object.entries(v.keyStats)) {
@@ -91,12 +93,9 @@ function parseLedger(v: unknown): LedgerV1 | null {
   }
   return {
     schemaVersion: LEDGER_SCHEMA_VERSION, preferences, keyStats, firstRound: v.firstRound, totalRounds: v.totalRounds,
-    // Retention is applied when recording a round. Saving a preference must
-    // preserve every date from an imported ledger.
-    checkInDates: [...new Set<string>(v.checkInDates)].sort(),
-    masteredStages: orderedLevels([...v.masteredStages, ...v.perfectStages]), perfectStages: orderedLevels(v.perfectStages),
-    masteredSpeedLevels: orderedLevels([...v.masteredSpeedLevels, ...v.perfectSpeedLevels]),
-    perfectSpeedLevels: orderedLevels(v.perfectSpeedLevels),
+    checkInDates: v.checkInDates,
+    masteredStages: v.masteredStages, perfectStages: v.perfectStages,
+    masteredSpeedLevels: v.masteredSpeedLevels, perfectSpeedLevels: v.perfectSpeedLevels,
   };
 }
 

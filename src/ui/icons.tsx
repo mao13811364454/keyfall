@@ -7,6 +7,8 @@ const paths = {
   close: 'M6 6l12 12 M18 6L6 18',
   keyboard: 'M2 5h20v14H2z M5 9h1m2 0h1m2 0h1m2 0h1m2 0h1 M5 12h1m2 0h1m2 0h1m2 0h1m2 0h1 M7 15h10',
   blind: 'M2 3l20 18 M3 11q8-12 18 1l-3 3 M3 12q6 8 13 5',
+  hand: 'M6 14l-2-2.5a1.5 1.5 0 0 1 2.4-1.8L8 12 M8 12V5.5a1.5 1.5 0 0 1 3 0V11 M11 11V4.5a1.5 1.5 0 0 1 3 0V11 M14 11V6a1.5 1.5 0 0 1 3 0V12 M17 12V8.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.8-2.5 2.2-2.5 3.6 M12 17.2h.01',
 };
 export type IconName = keyof typeof paths;
 export function Icon({ name }: { name: IconName }) {

@@ -10,6 +10,7 @@ import {
   getRowTopYU,
   type FeedbackEvent,
   type GamePhase,
+  type HandGuideController,
   type HudSnapshot,
   type LedgerV1,
   type LiveInputState,
@@ -32,6 +33,8 @@ import {
   RunwayRenderer,
   KeyboardView,
   type KeyboardController,
+  HandGuideOverlay,
+  PostureGuideModal,
   Hud,
   type HudController,
   ReadyPrompt,
@@ -54,6 +57,8 @@ const initialLedger: LedgerV1 = {
     lastSpeedLevel: 1,
     speedIncludePunctuation: false,
     speedIncludeSpace: false,
+    showFingerGuide: true,
+    fingerGuideSeen: true,
   },
   firstRound: null,
   totalRounds: 0,
@@ -86,6 +91,7 @@ function Preview() {
   const [ledger, setLedger] = useState(initialLedger);
   const [phase, setPhase] = useState<GamePhase>('ready');
   const [open, setOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [u, setU] = useState<number>();
   const [demo, setDemo] = useState<'crowd' | 'sequence'>('crowd');
   const [stageActive, setStageActive] = useState(true);
@@ -93,10 +99,12 @@ function Preview() {
   const elapsedRef = useRef(0);
   const renderer = useRef<RunwayRenderer>(null);
   const keyboard = useRef<KeyboardController>(null);
+  const handGuide = useRef<HandGuideController>(null);
   const hud = useRef<HudController>(null);
   const prefs = ledger.preferences;
   const stages = prefs.lastMode === 'stages';
   const n = stages ? prefs.lastStage : prefs.lastSpeedLevel;
+  const isFullBlind = prefs.lastMode === 'speed' && prefs.lastSpeedLevel === 10;
   const title = roundTitle(prefs.lastMode, n);
   const os = prefs.osMode === 'auto' ? (/Mac/.test(navigator.platform) ? 'mac' : 'win') : prefs.osMode;
   const pool = useMemo(
@@ -120,7 +128,17 @@ function Preview() {
   }, []);
   const showLedger = () => {
     pause();
-    setOpen(true);
+    setGuideOpen(false);
+    setOpen((v) => !v);
+  };
+  const toggleGuide = () => {
+    if (guideOpen) {
+      setGuideOpen(false);
+    } else {
+      pause();
+      setOpen(false);
+      setGuideOpen(true);
+    }
   };
   const result: RoundResult = {
     mode: prefs.lastMode,
@@ -146,15 +164,20 @@ function Preview() {
     function key(e: KeyboardEvent) {
       if (e.target instanceof HTMLElement && e.target.closest('button,select,summary,input')) return;
       if (e.repeat) return;
+      if (guideOpen && phase !== 'ready') return;
       if (e.code === 'Escape' && e.type === 'keydown') {
-        pause();
+        if (!guideOpen) pause();
         return;
       }
+      if (guideOpen && e.code !== 'KeyF' && e.code !== 'KeyJ') return;
       if (e.type === 'keydown') pressed.add(e.code);
       else pressed.delete(e.code);
       const held = new Set((['KeyF', 'KeyJ'] as const).filter((c) => pressed.has(c)));
       setInput({ pressedCodes: new Set(pressed), heldHoming: held });
-      if (held.size === 2) setPhase('playing');
+      if (held.size === 2) {
+        setGuideOpen(false);
+        setPhase('playing');
+      }
     }
     function blur() {
       pressed.clear();
@@ -168,7 +191,7 @@ function Preview() {
       window.removeEventListener('keyup', key);
       window.removeEventListener('blur', blur);
     };
-  }, [stageActive, open, pause]);
+  }, [stageActive, open, guideOpen, phase, pause]);
   useEffect(() => {
     elapsedRef.current = 0;
   }, [demo]);
@@ -240,9 +263,11 @@ function Preview() {
           : { ...pose, kind: 'miss', reactionMs: null, comboAfter: 0, comboTier: 'none' };
         renderer.current?.onFeedback(event);
         keyboard.current?.onFeedback(event);
+        handGuide.current?.onFeedback(event);
       }
       renderer.current?.render(frame);
       keyboard.current?.render(frame);
+      handGuide.current?.render(frame);
       hud.current?.render(snapshot);
       previousStep = step;
       raf = requestAnimationFrame(tick);
@@ -256,7 +281,18 @@ function Preview() {
       : STAGE_SPEED_PARAMS[prefs.lastStageSpeed].beatMs;
   return (
     <DeviceGate theme={prefs.theme} onRequestPause={pause} onStageActiveChange={setStageActive}>
-      <div className="kf-shell">
+      <div
+        className="kf-shell"
+        onPointerDown={(event) => {
+          const label =
+            event.target instanceof Element
+              ? event.target.closest('header button')?.getAttribute('aria-label')
+              : null;
+          if ((open || guideOpen) && (label === copy.ledger || label === copy.postureGuide)) {
+            event.stopPropagation();
+          }
+        }}
+      >
         <TopBar
           phase={phase}
           resolvedOs={os}
@@ -272,12 +308,20 @@ function Preview() {
           }
           onToggleSpace={() => preference({ speedIncludeSpace: !prefs.speedIncludeSpace }, true)}
           onSetOsMode={(v) => preference({ osMode: v })}
+          onToggleFingerGuide={() => preference({ showFingerGuide: !prefs.showFingerGuide })}
+          onOpenGuide={toggleGuide}
           onToggleMute={() => preference({ muted: !prefs.muted })}
           onSetTheme={(v) => preference({ theme: v })}
           onOpenLedger={showLedger}
         />
         <StageLayout unitPx={u}>
           <KeyboardView ref={keyboard} resolvedOs={os} pool={pool} phase={phase} input={input} />
+          <HandGuideOverlay
+            ref={handGuide}
+            enabled={prefs.showFingerGuide}
+            isFullBlind={isFullBlind}
+            phase={phase}
+          />
           <Runway ref={renderer} resolvedOs={os} />
           <ReadyPrompt
             visible={phase === 'ready'}
@@ -294,10 +338,10 @@ function Preview() {
             }
           />
           {phase === 'playing' && <Hud ref={hud} title={title} />}
-          {phase === 'paused' && (
+          {phase === 'paused' && !guideOpen && (
             <PauseOverlay heldHoming={input.heldHoming} onAbortRound={() => setPhase('ready')} />
           )}
-          {phase === 'finished' && (
+          {phase === 'finished' && !guideOpen && (
             <ResultSheet
               heatmap={heatmap}
               checkIns={checkIns}
@@ -313,6 +357,12 @@ function Preview() {
               }
             />
           )}
+          <PostureGuideModal
+            open={guideOpen}
+            phase={phase}
+            heldHoming={input.heldHoming}
+            onClose={() => setGuideOpen(false)}
+          />
           <div className="kf-footer">{copy.footer}</div>
         </StageLayout>
         <LiveStatus phase={phase} result={result} />

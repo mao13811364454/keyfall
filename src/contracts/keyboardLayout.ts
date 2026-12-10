@@ -1,4 +1,4 @@
-import type { KeyDef, ResolvedOsMode } from './types';
+import type { FingerHomeAnchor, FingerId, FingerSlotId, KeyDef, ResolvedOsMode } from './types';
 
 function sameLabel(text: string): { mac: string; win: string } {
   return { mac: text, win: text };
@@ -116,6 +116,25 @@ export const KEY_BY_CODE_WIN: ReadonlyMap<string, KeyDef> = new Map(
 export const PLAYABLE_KEY_MAP: ReadonlyMap<string, KeyDef> = new Map(
   KEYBOARD_LAYOUT_MAC.filter((key) => !key.isDecor).map((key) => [key.code, key]),
 );
+
+const homeCodes = [
+  ['L_PINKY', 'KeyA'], ['L_RING', 'KeyS'], ['L_MIDDLE', 'KeyD'], ['L_INDEX', 'KeyF'],
+  ['L_THUMB', 'Space'], ['R_THUMB', 'Space'],
+  ['R_INDEX', 'KeyJ'], ['R_MIDDLE', 'KeyK'], ['R_RING', 'KeyL'], ['R_PINKY', 'Semicolon'],
+] as const satisfies readonly (readonly [FingerSlotId, string])[];
+
+export const FINGER_HOME_ANCHORS: readonly FingerHomeAnchor[] = homeCodes.map(([slotId, homeCode]) => {
+  const key = PLAYABLE_KEY_MAP.get(homeCode);
+  const expectedFinger = slotId === 'L_THUMB' || slotId === 'R_THUMB' ? 'THUMB' : slotId;
+  if (!key || key.fingerId !== expectedFinger || key.colorToken === 'neutral') {
+    throw new Error(`Invalid home key ${homeCode} for ${slotId}`);
+  }
+  return { slotId, homeCode, fingerId: key.fingerId, colorToken: key.colorToken };
+});
+
+export const FINGER_COLOR_BY_ID = Object.fromEntries(
+  FINGER_HOME_ANCHORS.map(({ fingerId, colorToken }) => [fingerId, colorToken]),
+) as Readonly<Record<FingerId, FingerHomeAnchor['colorToken']>>;
 
 export const DECOR_KEY_CODES: ReadonlySet<string> = new Set([
   ...KEYBOARD_LAYOUT_MAC.filter((key) => key.isDecor).map((key) => key.code),

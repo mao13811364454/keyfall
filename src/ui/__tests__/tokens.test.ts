@@ -82,6 +82,16 @@ describe('A design tokens', () => {
     expect(values('[data-kf-stage]')).toMatchObject({
       'firework-dot-size': 'calc(var(--u) * var(--kf-firework-dot-scale))',
       'combo-num-h': 'calc(var(--kf-combo-size) * var(--kf-line-tight))',
+      'hand-hint-top': 'calc(var(--u) * var(--kf-hand-hint-top-scale))',
+    });
+    expect(light).toMatchObject({
+      'z-hand': '3',
+      'seg-item-min-w-compact': '23px',
+      'icon-btn-compact': '28px',
+      'control-pad-x-compact': '6px',
+      'hand-active-halo-w': '4px',
+      'hand-active-stroke-w': '2px',
+      'hand-active-stroke-opacity': '0.94',
     });
   });
   it('removes unused runway guide tokens from every theme and stage', () => {
@@ -147,16 +157,25 @@ function luminance(rgb: RGB) {
 describe.each([
   ['light', light],
   ['dark', dark],
-] as const)('A3 composited contrast %s', (_theme, t) => {
+] as const)('A3 composited contrast %s', (theme, t) => {
   it('covers every surface, overlay and WCAG threshold in the locked table', () => {
+    function contrastOf(fgRgb: RGB, bgRgb: RGB, threshold: number, label: string) {
+      const a = luminance(fgRgb) + 0.05;
+      const b = luminance(bgRgb) + 0.05;
+      expect(Math.max(a, b) / Math.min(a, b), label).toBeGreaterThanOrEqual(threshold);
+    }
     function pair(fg: string, bg: string, threshold = 4.5, overlay?: string) {
       const bottom = color(t[bg]!, [0, 0, 0]);
       const back = overlay ? color(t[overlay]!, bottom) : bottom;
-      const a = luminance(color(t[fg]!, back)) + 0.05;
-      const b = luminance(back) + 0.05;
-      expect(Math.max(a, b) / Math.min(a, b), [fg, bg, overlay].join(' ')).toBeGreaterThanOrEqual(threshold);
+      contrastOf(color(t[fg]!, back), back, threshold, [theme, fg, bg, overlay].join(' '));
     }
-    for (const finger of ['pinky', 'ring', 'middle', 'leftIndex', 'rightIndex', 'thumb']) {
+    function pairWithAlpha(fg: string, alpha: number, bgRgb: RGB, threshold: number, label: string) {
+      const fgOpaque = color(t[fg]!, bgRgb);
+      const composited = bgRgb.map((v, i) => alpha * fgOpaque[i]! + (1 - alpha) * v) as RGB;
+      contrastOf(composited, bgRgb, threshold, label);
+    }
+    const fingers = ['pinky', 'ring', 'middle', 'leftIndex', 'rightIndex', 'thumb'] as const;
+    for (const finger of fingers) {
       const bg = 'finger-' + finger + '-fill';
       for (const overlay of [undefined, 'target-fill-boost', 'key-pressed-overlay'])
         pair('text-primary', bg, 7, overlay);
@@ -188,5 +207,53 @@ describe.each([
       pair('text-primary', 'heat-' + level + '-fill');
     pair('text-faint-large', 'bg-canvas', 3);
     pair('text-primary', 'bg-canvas', 7);
+
+    // V1.2 hand guide & posture card composited contrast gates
+    pair('text-primary', 'bg-canvas', 4.5, 'hand-hint-bg');
+    for (const bg of ['posture-surface-muted', 'posture-diagram-bg']) {
+      pair('text-primary', bg, 4.5);
+      pair('text-secondary', bg, 4.5);
+    }
+    pair('hand-active-halo', 'target-ring', 3);
+
+    const strokeAlpha = Number(t['hand-active-stroke-opacity']);
+    const haloRgb = color(t['hand-active-halo']!, [0, 0, 0]);
+    const plateRgb = color(t['plate']!, [0, 0, 0]);
+    const hintBgRgb = color(t['hand-hint-bg']!, color(t['bg-canvas']!, [0, 0, 0]));
+
+    for (const finger of fingers) {
+      const accentKey = 'hand-accent-' + finger;
+      const fillRgb = color(t['finger-' + finger + '-fill']!, [0, 0, 0]);
+      const fillBoostRgb = color(t['target-fill-boost']!, fillRgb);
+      const fillPressRgb = color(t['key-pressed-overlay']!, fillRgb);
+
+      // Hint color dot on hint pill background >= 3:1
+      contrastOf(color(t[accentKey]!, hintBgRgb), hintBgRgb, 3, `${theme} dot ${accentKey}`);
+
+      // Active stroke composited at 0.94 over halo, own key fill (+target/+pressed), and plate >= 3:1
+      pairWithAlpha(accentKey, strokeAlpha, haloRgb, 3, `${theme} ${accentKey} on halo`);
+      pairWithAlpha(accentKey, strokeAlpha, fillRgb, 3, `${theme} ${accentKey} on fill`);
+      pairWithAlpha(accentKey, strokeAlpha, fillBoostRgb, 3, `${theme} ${accentKey} on fill+target`);
+      pairWithAlpha(accentKey, strokeAlpha, fillPressRgb, 3, `${theme} ${accentKey} on fill+pressed`);
+      pairWithAlpha(accentKey, strokeAlpha, plateRgb, 3, `${theme} ${accentKey} on plate`);
+
+      if (theme === 'light') {
+        // Light theme: all 6 accents over all 6 edges (including cross-color edges) >= 3:1
+        for (const edgeFinger of fingers) {
+          const edgeRgb = color(t['finger-' + edgeFinger + '-edge']!, [0, 0, 0]);
+          pairWithAlpha(
+            accentKey,
+            strokeAlpha,
+            edgeRgb,
+            3,
+            `${theme} ${accentKey} on edge ${edgeFinger}`,
+          );
+        }
+      } else {
+        // Dark theme: dark halo vs all 6 edges >= 3:1
+        const edgeRgb = color(t['finger-' + finger + '-edge']!, [0, 0, 0]);
+        contrastOf(haloRgb, edgeRgb, 3, `${theme} halo vs edge ${finger}`);
+      }
+    }
   });
 });

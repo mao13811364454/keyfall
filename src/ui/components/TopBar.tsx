@@ -30,6 +30,8 @@ export interface TopBarProps {
   onTogglePunctuation(): void;
   onToggleSpace(): void;
   onSetOsMode(os: OsMode): void;
+  onToggleFingerGuide(): void;
+  onOpenGuide(): void;
   onToggleMute(): void;
   onSetTheme(theme: ThemePreference): void;
   onOpenLedger(): void;
@@ -138,28 +140,44 @@ export function TopBar(p: TopBarProps) {
             options={platforms.map((s) => ({ value: s, label: copy[s] }))}
           />
         )}
-        <IconButton
-          icon={prefs.muted ? 'muted' : 'sound'}
-          label={prefs.muted ? copy.unmute : copy.mute}
-          title={!p.audioAvailable ? copy.noAudio : prefs.muted ? copy.unmute : copy.mute}
-          onClick={p.onToggleMute}
-        />
-        <IconButton
-          icon={theme === 'light' ? 'sun' : 'moon'}
-          label={copy.theme}
-          onClick={() => {
-            const next = theme === 'light' ? 'dark' : 'light';
-            applyTheme(next);
-            p.onSetTheme(next);
-          }}
-        />
-        <IconButton
-          icon="ledger"
-          label={copy.ledger}
-          notice={storageNotice(p.health)}
-          title={storageNotice(p.health) ? copy.unavailable : copy.ledger}
-          onClick={p.onOpenLedger}
-        />
+        <div className="kf-topbar-tools">
+          <IconButton
+            icon="hand"
+            label={copy.fingerGuide}
+            aria-pressed={prefs.showFingerGuide}
+            title={prefs.showFingerGuide ? copy.fingerGuideOn : copy.fingerGuideOff}
+            onClick={p.onToggleFingerGuide}
+          />
+          <IconButton
+            icon="help"
+            label={copy.postureGuide}
+            aria-haspopup="dialog"
+            title={copy.postureGuide}
+            onClick={p.onOpenGuide}
+          />
+          <IconButton
+            icon={prefs.muted ? 'muted' : 'sound'}
+            label={prefs.muted ? copy.unmute : copy.mute}
+            title={!p.audioAvailable ? copy.noAudio : prefs.muted ? copy.unmute : copy.mute}
+            onClick={p.onToggleMute}
+          />
+          <IconButton
+            icon={theme === 'light' ? 'sun' : 'moon'}
+            label={copy.theme}
+            onClick={() => {
+              const next = theme === 'light' ? 'dark' : 'light';
+              applyTheme(next);
+              p.onSetTheme(next);
+            }}
+          />
+          <IconButton
+            icon="ledger"
+            label={copy.ledger}
+            notice={storageNotice(p.health)}
+            title={storageNotice(p.health) ? copy.unavailable : copy.ledger}
+            onClick={p.onOpenLedger}
+          />
+        </div>
       </div>
     </header>
   );

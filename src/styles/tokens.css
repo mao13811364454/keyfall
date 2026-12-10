@@ -73,11 +73,13 @@
   --kf-topbar-max-w: 1120px;
   --kf-control-h: 32px;
   --kf-control-pad-x: 10px;
+  --kf-control-pad-x-compact: 6px;
   --kf-seg-item-min-w: 32px;
-  --kf-seg-item-min-w-compact: 26px;
+  --kf-seg-item-min-w-compact: 23px;
   --kf-hud-score-min-w: 6ch;
   --kf-hud-progress-min-w: 5ch;
   --kf-icon-btn: 32px;
+  --kf-icon-btn-compact: 28px;
   --kf-icon-size: 16px;
   --kf-icon-stroke: 1.5;
   --kf-brand-mark-size: 20px;
@@ -129,13 +131,37 @@
   --kf-dur-miss-fade: 160ms;
   --kf-dur-judge: 420ms;
   --kf-dur-breathe: 1600ms;
+  --kf-dur-hand-switch: 110ms;
+  --kf-dur-hand-fade: 180ms;
   --kf-hit-ghost-scale: 1.08;
   --kf-burst-scale: 1.25;
 
+  /* 双手覆盖层与首次摆手姿势卡（主题无关） */
+  --kf-hand-stroke-w: 1.25px;
+  --kf-hand-active-stroke-w: 2px;
+  --kf-hand-active-halo-w: 4px;
+  --kf-hand-nail-stroke-w: 1px;
+  --kf-hand-rest-fill-opacity: 0;
+  --kf-hand-active-fill-opacity: 0.22;
+  --kf-hand-active-stroke-opacity: 0.94;
+  --kf-hand-hidden-opacity: 0;
+  --kf-hand-hint-top-scale: 4.86;
+  --kf-hand-hint-h: 24px;
+  --kf-hand-hint-h-compact: 22px;
+  --kf-hand-hint-dot: 6px;
+  --kf-posture-max-w: 560px;
+  --kf-posture-pad-y: var(--kf-space-5);
+  --kf-posture-pad-x: var(--kf-space-6);
+  --kf-posture-pad-y-compact: var(--kf-space-3);
+  --kf-posture-pad-x-compact: var(--kf-space-4);
+  --kf-posture-diagram-h: 152px;
+  --kf-posture-diagram-h-compact: 112px;
+  --kf-posture-rule-cols: repeat(3, minmax(0, 1fr));
 
   /* 层级 */
   --kf-z-keyboard: 1;
   --kf-z-hud: 2;
+  --kf-z-hand: 3;
   --kf-z-notes: 4;
   --kf-z-runway-fade: 5;
   --kf-z-feedback: 6;
@@ -291,6 +317,23 @@
   --kf-backdrop: blur(14px) saturate(160%);
   --kf-shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
   --kf-shadow-sheet: 0 12px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.04);
+
+  /* 双手覆盖层与摆手姿势卡（浅色） */
+  --kf-hand-line: rgba(29, 29, 31, 0.22);
+  --kf-hand-palm-line: rgba(29, 29, 31, 0.14);
+  --kf-hand-nail-line: rgba(29, 29, 31, 0.16);
+  --kf-hand-active-halo: #FFFFFF;
+  --kf-hand-accent-pinky: #83173E;
+  --kf-hand-accent-ring: #683700;
+  --kf-hand-accent-middle: #145226;
+  --kf-hand-accent-leftIndex: #0E427A;
+  --kf-hand-accent-rightIndex: #482494;
+  --kf-hand-accent-thumb: #50402C;
+  --kf-hand-hint-bg: rgba(255, 255, 255, 0.94);
+  --kf-hand-hint-border: rgba(0, 0, 0, 0.08);
+  --kf-hand-hint-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --kf-posture-surface-muted: #F5F5F7;
+  --kf-posture-diagram-bg: #F5F5F7;
 }
 
 /* ============ 深色 ============ */
@@ -388,6 +431,23 @@
   --kf-scrim-fallback: rgba(15, 15, 17, 0.94);
   --kf-shadow-popover: 0 8px 28px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --kf-shadow-sheet: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  /* 双手覆盖层与摆手姿势卡（深色） */
+  --kf-hand-line: rgba(245, 245, 247, 0.24);
+  --kf-hand-palm-line: rgba(245, 245, 247, 0.15);
+  --kf-hand-nail-line: rgba(245, 245, 247, 0.18);
+  --kf-hand-active-halo: #0F0F11;
+  --kf-hand-accent-pinky: #F7AEC4;
+  --kf-hand-accent-ring: #F5C882;
+  --kf-hand-accent-middle: #8EE0A4;
+  --kf-hand-accent-leftIndex: #8AC9FF;
+  --kf-hand-accent-rightIndex: #C5B0FF;
+  --kf-hand-accent-thumb: #DBD0BE;
+  --kf-hand-hint-bg: rgba(28, 28, 30, 0.94);
+  --kf-hand-hint-border: rgba(255, 255, 255, 0.10);
+  --kf-hand-hint-shadow: 0 2px 10px rgba(0, 0, 0, 0.40);
+  --kf-posture-surface-muted: #26262A;
+  --kf-posture-diagram-bg: #151517;
 }
 
 /* ============ 舞台作用域：所有依赖 --u 的派生 Token ============ */
@@ -452,6 +512,8 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --kf-dur-breathe: 0ms;     /* F/J 呼吸改为静态光环 */
+    --kf-dur-hand-switch: 0ms; /* 手指高亮与短提示瞬时切换 */
+    --kf-dur-hand-fade: 0ms;   /* 双手引导开关与退出盲打瞬时切换 */
     --kf-hit-ghost-scale: 1;   /* 命中只淡出不放大 */
     --kf-burst-scale: 1;
     --kf-dur-judge: 280ms;     /* 判定标签只淡出不上移 */
@@ -517,4 +579,5 @@
 [data-kf-stage] {
   --kf-firework-dot-size: calc(var(--u) * var(--kf-firework-dot-scale));
   --kf-combo-num-h: calc(var(--kf-combo-size) * var(--kf-line-tight));
+  --kf-hand-hint-top: calc(var(--u) * var(--kf-hand-hint-top-scale));
 }
