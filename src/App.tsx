@@ -10,6 +10,7 @@ import {
   type SpeedLevel,
   type UserPreferences,
 } from './contracts';
+import { CREATOR_CONFIG } from './config/creator';
 import { detectOs } from './engine';
 import { compute26KeyHeatmap, formatLocalDate, getRecentCheckIns } from './storage';
 import {
@@ -21,6 +22,9 @@ import {
   KeyboardView,
   HandGuideOverlay,
   PostureGuideModal,
+  AboutModal,
+  KfButton,
+  useTheme,
   Runway,
   ReadyPrompt,
   Hud,
@@ -36,6 +40,7 @@ export default function App() {
   const { ledger, health, initialRecovered, record, updatePreferences, clearProgress, dismissRecovered } =
     useLedger();
   const prefs = ledger.preferences;
+  const resolvedTheme = useTheme(prefs.theme);
   const game = useGame(prefs, record, {
     totalRounds: ledger.totalRounds,
     loadedFrom: health.loadedFrom,
@@ -83,11 +88,13 @@ export default function App() {
           className="kf-shell"
           onPointerDown={(event) => {
             // The toggle owns this gesture. The panel/modal document listener handles other outside clicks.
-            const label =
-              event.target instanceof Element
-                ? event.target.closest('header button')?.getAttribute('aria-label')
-                : null;
-            if ((game.open || game.guideOpen) && (label === copy.ledger || label === copy.postureGuide)) {
+            const target = event.target instanceof Element ? event.target : null;
+            const label = target?.closest('header button')?.getAttribute('aria-label');
+            const aboutTrigger = target?.closest('.kf-footer [data-kf-about-trigger]');
+            if (
+              (game.open || game.guideOpen || game.aboutOpen) &&
+              (label === copy.ledger || label === copy.postureGuide || aboutTrigger)
+            ) {
               event.stopPropagation();
             }
           }}
@@ -132,12 +139,13 @@ export default function App() {
               heldHoming={heldHoming}
             />
             {phase === 'playing' && <Hud ref={game.hud} title={title} />}
-            {phase === 'paused' && !game.guideOpen && (
+            {phase === 'paused' && !game.guideOpen && !game.aboutOpen && (
               <PauseOverlay heldHoming={heldHoming} onAbortRound={game.restart} />
             )}
-            {phase === 'finished' && game.result && !game.guideOpen && (
+            {phase === 'finished' && game.result && !game.guideOpen && !game.aboutOpen && (
               <ResultSheet
                 roundResult={game.result}
+                resolvedTheme={resolvedTheme}
                 health={health}
                 heatmap={heatmap}
                 checkIns={checkIns}
@@ -159,7 +167,23 @@ export default function App() {
               heldHoming={heldHoming}
               onClose={game.closeGuide}
             />
-            <div className="kf-footer">{copy.footer}</div>
+            <AboutModal open={game.aboutOpen} onClose={game.closeAbout} />
+            <div className="kf-footer">
+              <div className="kf-footer-start">
+                <KfButton
+                  className="kf-footer-signature"
+                  data-kf-about-trigger="true"
+                  aria-haspopup="dialog"
+                  aria-expanded={game.aboutOpen}
+                  title={CREATOR_CONFIG.aboutTitle}
+                  onClick={game.toggleAbout}
+                >
+                  {CREATOR_CONFIG.authorSignature}
+                </KfButton>
+                <i className="kf-footer-divider" aria-hidden="true" />
+              </div>
+              <span className="kf-footer-hint">{copy.footer}</span>
+            </div>
           </StageLayout>
           <LiveStatus phase={phase} result={game.result} />
           <LedgerPanel

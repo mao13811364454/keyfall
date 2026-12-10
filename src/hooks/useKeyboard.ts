@@ -27,7 +27,7 @@ export function useKeyboard(
         if (activePanel === 'none' && engine.phase === 'playing') pause();
         return;
       }
-      if (!active.current || document.hidden || activePanel === 'ledger') return;
+      if (!active.current || document.hidden || activePanel === 'ledger' || activePanel === 'about') return;
       if (activePanel === 'guide') {
         if (engine.phase === 'ready' && !event.repeat && (code === 'KeyF' || code === 'KeyJ')) {
           engine.handleKeyDown(code);

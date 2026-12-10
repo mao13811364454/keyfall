@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   copy,
+  roundTitle,
+  AboutModal,
   KeyboardView,
   HomingPrompt,
   PauseOverlay,
@@ -17,6 +19,19 @@ import {
 } from '../index';
 import type { GamePhase, ThemePreference, HeatmapLevel, LedgerHealth } from '../../contracts';
 import { boards, health, ledger, result, topProps, mediaStub } from './fixtures';
+import { CREATOR_CONFIG, type CreatorConfig } from '../../config/creator';
+import { exportResultCardPng } from '../../share';
+import { getRecentCheckIns } from '../../storage/checkIn';
+
+// Keep the real exporter but let each test decide how the export settles.
+vi.mock('../../share/resultCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../share/resultCard')>();
+  return { ...actual, exportResultCardPng: vi.fn(actual.exportResultCardPng) };
+});
+const spiedExport = vi.mocked(exportResultCardPng);
+beforeEach(() => {
+  spiedExport.mockReset();
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -525,5 +540,407 @@ it('V1.2 enforces strict mutual exclusion among PauseOverlay, ResultSheet, and P
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText(phase === 'paused' ? copy.paused : copy.restart)).toBeTruthy();
     unmount();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// V1.3 AboutModal
+// ---------------------------------------------------------------------------
+const aboutConfig = (patch: Partial<CreatorConfig> = {}): CreatorConfig => ({ ...CREATOR_CONFIG, ...patch });
+const noReward = (): CreatorConfig =>
+  aboutConfig({ reward: { ...CREATOR_CONFIG.reward, enabled: false } });
+const sampleLinks = [
+  { label: '公众号', href: 'https://example.com/a', description: '每周更新' },
+  { label: '个人主页', href: 'https://example.com/b' },
+  { label: 'AI 工具箱', href: 'https://example.com/c' },
+  { label: '第四个', href: 'https://example.com/d' },
+];
+const keyDown = (key: string, init: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(document.activeElement ?? document.body, { key, code: key, ...init });
+
+function AboutHarness({ config, onCloseSpy }: { config?: CreatorConfig; onCloseSpy: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" data-kf-about-trigger="true" onClick={() => setOpen((v) => !v)}>
+        trigger
+      </button>
+      <AboutModal
+        open={open}
+        config={config}
+        onClose={() => {
+          onCloseSpy();
+          setOpen(false);
+        }}
+      />
+    </>
+  );
+}
+
+it('V1.3 AboutModal renders the creator story, local QR code and GitHub link', () => {
+  const { container } = render(<AboutModal open onClose={vi.fn()} />);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  expect(dialog.getAttribute('aria-labelledby')).toBe('kf-about-title');
+  expect(dialog.getAttribute('aria-describedby')).toBe('kf-about-story');
+  expect(dialog.getAttribute('data-reward')).toBe('on');
+  expect(dialog.tabIndex).toBe(-1);
+  expect(document.activeElement).toBe(dialog);
+  expect(screen.getByRole('heading', { name: CREATOR_CONFIG.aboutTitle }).id).toBe('kf-about-title');
+  expect(within(dialog).getByText(CREATOR_CONFIG.authorSignature)).toBeTruthy();
+  const story = container.querySelector('#kf-about-story')!;
+  for (const line of CREATOR_CONFIG.story) expect(within(dialog).getByText(line)).toBeTruthy();
+  expect(story.contains(within(dialog).getByText(CREATOR_CONFIG.story[2]))).toBe(true);
+  expect(container.querySelector('.kf-about-note .kf-posture-badge')!.textContent).toBe(copy.aboutNoteBadge);
+  const qr = screen.getByAltText(copy.aboutQrAlt) as HTMLImageElement;
+  expect(qr.getAttribute('src')).toBe(CREATOR_CONFIG.reward.qrImage);
+  expect(qr.closest('.kf-about-qr')).toBeTruthy();
+  expect(qr.draggable).toBe(false);
+  expect(within(dialog).getByText(CREATOR_CONFIG.reward.caption)).toBeTruthy();
+  expect(within(dialog).getByText(CREATOR_CONFIG.reward.hint)).toBeTruthy();
+  expect(within(dialog).getByText(copy.aboutPrivacy)).toBeTruthy();
+  expect(button(copy.aboutBack).className).toContain('kf-primary');
+  expect(button(copy.close)).toBeTruthy();
+  const nav = within(dialog).getByRole('navigation', { name: copy.aboutLinks });
+  const github = within(nav).getByRole('link', { name: 'GitHub 开源' });
+  expect(within(nav).getAllByRole('link')).toEqual([github]);
+  expect(github.className).toBe('kf-about-link');
+  expect(github.getAttribute('href')).toBe('https://github.com/mao13811364454/keyfall');
+  expect(github.getAttribute('target')).toBe('_blank');
+  expect(github.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(github.getAttribute('title')).toBe('查看 KeyFall 开源代码与更新说明');
+});
+it('V1.3 AboutModal omits the link container when links are empty', () => {
+  const { container } = render(<AboutModal open onClose={vi.fn()} config={aboutConfig({ links: [] })} />);
+  expect(container.querySelector('nav')).toBeNull();
+  expect(container.querySelector('.kf-about-links')).toBeNull();
+});
+it('V1.3 AboutModal renders at most three safe external links and omits nothing else', () => {
+  const { container } = render(<AboutModal open onClose={vi.fn()} config={aboutConfig({ links: sampleLinks })} />);
+  const nav = screen.getByRole('navigation', { name: copy.aboutLinks });
+  const anchors = [...nav.querySelectorAll('a')];
+  expect(anchors.map((a) => a.textContent)).toEqual(['公众号', '个人主页', 'AI 工具箱']);
+  for (const a of anchors) {
+    expect(a.getAttribute('target')).toBe('_blank');
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(a.className).toBe('kf-about-link');
+  }
+  expect(anchors[0]!.getAttribute('href')).toBe('https://example.com/a');
+  expect(anchors[0]!.getAttribute('title')).toBe('每周更新');
+  expect(anchors[1]!.hasAttribute('title')).toBe(false);
+  expect(container.querySelectorAll('.kf-about-link')).toHaveLength(3);
+});
+it('V1.3 AboutModal degrades to a single column without a reward or when the QR image fails, and recovers on a new image or reopen', () => {
+  const { container, rerender } = render(<AboutModal open onClose={vi.fn()} config={noReward()} />);
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('off');
+  expect(container.querySelector('.kf-about-reward')).toBeNull();
+  expect(screen.queryByAltText(copy.aboutQrAlt)).toBeNull();
+  expect(screen.getByText(CREATOR_CONFIG.story[0])).toBeTruthy();
+
+  rerender(<AboutModal open onClose={vi.fn()} />);
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('on');
+  fireEvent.error(screen.getByAltText(copy.aboutQrAlt));
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('off');
+  expect(container.querySelector('.kf-about-reward')).toBeNull();
+  expect(screen.queryByAltText(copy.aboutQrAlt)).toBeNull();
+
+  const other = aboutConfig({ reward: { ...CREATOR_CONFIG.reward, qrImage: '/other-qr.png' } });
+  rerender(<AboutModal open onClose={vi.fn()} config={other} />);
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('on');
+  expect(screen.getByAltText(copy.aboutQrAlt).getAttribute('src')).toBe('/other-qr.png');
+
+  fireEvent.error(screen.getByAltText(copy.aboutQrAlt));
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('off');
+  rerender(<AboutModal open={false} onClose={vi.fn()} config={other} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(<AboutModal open onClose={vi.fn()} config={other} />);
+  expect(screen.getByRole('dialog').getAttribute('data-reward')).toBe('on');
+  expect(screen.getByAltText(copy.aboutQrAlt)).toBeTruthy();
+});
+it('V1.3 AboutModal cycles Tab and Shift+Tab, and pulls escaped focus back inside', () => {
+  render(<AboutModal open onClose={vi.fn()} config={aboutConfig({ links: sampleLinks.slice(0, 1) })} />);
+  const dialog = screen.getByRole('dialog');
+  const close = button(copy.close);
+  const link = screen.getByRole('link', { name: '公众号' });
+  const back = button(copy.aboutBack);
+  expect(document.activeElement).toBe(dialog);
+  const order = [close, link, back, close];
+  for (const expected of order) {
+    expect(keyDown('Tab')).toBe(false);
+    expect(document.activeElement).toBe(expected);
+  }
+  keyDown('Tab', { shiftKey: true });
+  expect(document.activeElement).toBe(back);
+  keyDown('Tab', { shiftKey: true });
+  expect(document.activeElement).toBe(link);
+  close.focus();
+  keyDown('Tab', { shiftKey: true });
+  expect(document.activeElement).toBe(back);
+
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  try {
+    act(() => outside.focus());
+    expect(document.activeElement).toBe(close);
+  } finally {
+    outside.remove();
+  }
+});
+it('V1.3 AboutModal closes on ordinary and IME Escape and returns focus to the footer trigger', () => {
+  const onCloseSpy = vi.fn();
+  render(<AboutHarness onCloseSpy={onCloseSpy} />);
+  const trigger = button('trigger');
+  const windowKey = vi.fn();
+  window.addEventListener('keydown', windowKey);
+  try {
+    fireEvent.click(trigger, { detail: 0 });
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+    fireEvent(
+      screen.getByRole('dialog'),
+      new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(onCloseSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger, { detail: 0 });
+    const ime = new KeyboardEvent('keydown', {
+      code: 'Escape',
+      key: 'Process',
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(screen.getByRole('dialog'), ime);
+    expect(ime.defaultPrevented).toBe(true);
+    expect(onCloseSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(windowKey).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('keydown', windowKey);
+  }
+});
+it('V1.3 AboutModal restores focus only for keyboard activation and leaves none after mouse or scrim close', () => {
+  const onCloseSpy = vi.fn();
+  const { container } = render(<AboutHarness onCloseSpy={onCloseSpy} />);
+  const trigger = button('trigger');
+  const open = (detail: number) => {
+    trigger.focus();
+    fireEvent.click(trigger, { detail });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  };
+
+  open(0);
+  fireEvent.click(button(copy.close), { detail: 0 });
+  expect(onCloseSpy).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(trigger);
+
+  open(0);
+  native(button(copy.aboutBack));
+  expect(onCloseSpy).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(trigger);
+
+  open(1);
+  mouse(button(copy.close));
+  expect(onCloseSpy).toHaveBeenCalledTimes(3);
+  expect(document.activeElement).not.toBe(trigger);
+
+  open(1);
+  mouse(button(copy.aboutBack));
+  expect(onCloseSpy).toHaveBeenCalledTimes(4);
+  expect(document.activeElement).not.toBe(trigger);
+
+  open(1);
+  fireEvent.pointerDown(container.querySelector('.kf-overlay')!);
+  expect(onCloseSpy).toHaveBeenCalledTimes(5);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).not.toBe(trigger);
+});
+it('V1.3 AboutModal skips focus restoration when the footer trigger is not mounted', () => {
+  const onClose = vi.fn();
+  render(<AboutModal open onClose={onClose} />);
+  expect(() => keyDown('Escape')).not.toThrow();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+it('V1.3 keeps a single stage overlay when About replaces the pause card or result sheet', () => {
+  function StageHarness({ phase }: { phase: 'paused' | 'finished' }) {
+    const [aboutOpen, setAboutOpen] = useState(false);
+    return (
+      <StageLayout unitPx={40}>
+        {phase === 'paused' && !aboutOpen && <PauseOverlay heldHoming={new Set()} onAbortRound={vi.fn()} />}
+        {phase === 'finished' && !aboutOpen && <ResultSheet {...resultProps()} />}
+        <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+        <button type="button" data-kf-about-trigger="true" onClick={() => setAboutOpen((v) => !v)}>
+          trigger
+        </button>
+      </StageLayout>
+    );
+  }
+  for (const phase of ['paused', 'finished'] as const) {
+    const { container, unmount } = render(<StageHarness phase={phase} />);
+    const stage = container.querySelector('[data-kf-stage]')!;
+    expect(stage.querySelectorAll('.kf-overlay')).toHaveLength(1);
+    fireEvent.click(button('trigger'), { detail: 1 });
+    expect(stage.querySelectorAll('.kf-overlay')).toHaveLength(1);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByText(phase === 'paused' ? copy.paused : copy.restart)).toBeNull();
+    mouse(button(copy.close));
+    expect(stage.querySelectorAll('.kf-overlay')).toHaveLength(1);
+    expect(screen.getByText(phase === 'paused' ? copy.paused : copy.restart)).toBeTruthy();
+    unmount();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// V1.3 ResultSheet: share card
+// ---------------------------------------------------------------------------
+function exportGate() {
+  let settle!: (value: Awaited<ReturnType<typeof exportResultCardPng>>) => void;
+  const promise = new Promise<Awaited<ReturnType<typeof exportResultCardPng>>>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+const exported = { ok: true, filename: 'keyfall-stage-1-2026-12-10.png' } as const;
+const failedExport = { ok: false, filename: 'keyfall-stage-1-2026-12-10.png', reason: 'canvas_unsupported' } as const;
+const saveButton = () => screen.getByRole('button', { name: copy.saveCard });
+const shareStatus = (container: HTMLElement) => container.querySelector('.kf-share-status')!;
+const fakeTimeouts = { toFake: ['setTimeout', 'clearTimeout'] as ('setTimeout' | 'clearTimeout')[] };
+
+it('V1.3 ResultSheet orders four actions and keeps a persistent empty polite status in the footer', () => {
+  const p = resultProps();
+  const { container, rerender } = render(<ResultSheet {...p} />);
+  const labels = () => [...container.querySelectorAll('.kf-actions button')].map((el) => el.textContent);
+  expect(labels()).toEqual([copy.restart, copy.nextStage, copy.saveCard, copy.allRecords]);
+  expect(saveButton().className).toBe('kf-share');
+  expect(saveButton().querySelector('svg')).toBeTruthy();
+  const foot = container.querySelector('.kf-sheet-foot')!;
+  expect(within(foot as HTMLElement).getByText(copy.restartHint)).toBeTruthy();
+  const status = shareStatus(container);
+  expect(status.getAttribute('role')).toBe('status');
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(status.textContent).toBe('');
+  rerender(<ResultSheet {...p} roundResult={{ ...result, stageOrLevel: 6 }} />);
+  expect(labels()).toEqual([copy.restart, copy.saveCard, copy.allRecords]);
+  mouse(button(copy.allRecords));
+  expect(p.onOpenLedger).toHaveBeenCalledTimes(1);
+});
+it('V1.3 ResultSheet exports the card with ordered achievements and the resolved theme, guards double clicks, then clears success after 3000ms', async () => {
+  vi.useFakeTimers(fakeTimeouts);
+  const gate = exportGate();
+  spiedExport.mockImplementationOnce(() => gate.promise);
+  const checkIns = getRecentCheckIns(['2026-12-06', '2026-12-07'], '2026-12-07');
+  const { container } = render(
+    <ResultSheet
+      {...resultProps()}
+      checkIns={checkIns}
+      resolvedTheme="dark"
+      roundResult={{ ...result, badge: 'perfect', mode: 'speed', stageOrLevel: 3 }}
+    />,
+  );
+  act(() => {
+    fireEvent.click(saveButton(), { detail: 1 });
+  });
+  const busy = button(copy.savingCard) as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  expect(busy.getAttribute('aria-busy')).toBe('true');
+  fireEvent.click(busy, { detail: 1 });
+  expect(spiedExport).toHaveBeenCalledTimes(1);
+  const [data, palette] = spiedExport.mock.calls[0]!;
+  expect(palette.theme).toBe('dark');
+  expect(data.achievements).toEqual([copy.badges.perfect, copy.cardFirstRound, copy.cardCheckIn(2)]);
+  expect(data.checkInDays).toBe(2);
+  expect(data.modeLabel).toBe(copy.speed);
+  expect(data.roundTitle).toBe(roundTitle('speed', 3));
+  expect(data.dateStr).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(data.score).toBe(result.score);
+  expect(shareStatus(container).textContent).toBe('');
+
+  await act(async () => gate.settle(exported));
+  expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
+  expect(saveButton().getAttribute('aria-busy')).toBeNull();
+  expect(shareStatus(container).textContent).toBe(copy.savedCard);
+  act(() => {
+    vi.advanceTimersByTime(2999);
+  });
+  expect(shareStatus(container).textContent).toBe(copy.savedCard);
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(shareStatus(container).textContent).toBe('');
+});
+it('V1.3 ResultSheet omits empty achievements and falls back to the document theme', async () => {
+  spiedExport.mockResolvedValue(exported);
+  document.documentElement.dataset.theme = 'dark';
+  try {
+    render(
+      <ResultSheet
+        {...resultProps()}
+        roundResult={{
+          ...result,
+          isFirstRound: false,
+          firstRound: { kpm: 40, accuracy: 0.9, recordedAt: '2026-12-01', mode: 'stages', stageOrLevel: 1 },
+        }}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(saveButton(), { detail: 1 });
+    });
+    const [data, palette] = spiedExport.mock.calls[0]!;
+    expect(data.achievements).toEqual([]);
+    expect(data.firstRoundKpmDelta).toBe(result.kpm - 40);
+    expect(data.modeLabel).toBe(copy.stages);
+    expect(palette.theme).toBe('dark');
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+it('V1.3 ResultSheet keeps the failure message until the next click, including a rejected export', async () => {
+  const { container } = render(<ResultSheet {...resultProps()} />);
+  spiedExport.mockResolvedValueOnce(failedExport);
+  await act(async () => {
+    fireEvent.click(saveButton(), { detail: 1 });
+  });
+  expect(shareStatus(container).textContent).toBe(copy.saveCardFailed);
+  expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
+
+  const gate = exportGate();
+  spiedExport.mockImplementationOnce(() => gate.promise);
+  act(() => {
+    fireEvent.click(saveButton(), { detail: 1 });
+  });
+  expect(shareStatus(container).textContent).toBe('');
+  await act(async () => gate.settle(exported));
+  expect(shareStatus(container).textContent).toBe(copy.savedCard);
+
+  spiedExport.mockRejectedValueOnce(new Error('boom'));
+  await act(async () => {
+    fireEvent.click(saveButton(), { detail: 1 });
+  });
+  expect(shareStatus(container).textContent).toBe(copy.saveCardFailed);
+  expect(spiedExport).toHaveBeenCalledTimes(3);
+});
+it.each([
+  ['scrolls a status that falls below the card body into view once', 420, 1],
+  ['does not scroll a status that is fully visible', 390, 0],
+] as const)('V1.3 ResultSheet %s', async (_name, statusBottom, expectedCalls) => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true });
+  const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top }) as DOMRect;
+  const bounds = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.classList.contains('kf-share-status') ? rect(statusBottom - 20, statusBottom) : rect(0, 400);
+  });
+  try {
+    spiedExport.mockResolvedValueOnce(exported);
+    render(<ResultSheet {...resultProps()} />);
+    await act(async () => {
+      fireEvent.click(saveButton(), { detail: 1 });
+    });
+    expect(scrollIntoView).toHaveBeenCalledTimes(expectedCalls);
+    if (expectedCalls) expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  } finally {
+    bounds.mockRestore();
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   }
 });

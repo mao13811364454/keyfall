@@ -581,3 +581,35 @@
   --kf-combo-num-h: calc(var(--kf-combo-size) * var(--kf-line-tight));
   --kf-hand-hint-top: calc(var(--u) * var(--kf-hand-hint-top-scale));
 }
+
+/* ============ V1.3 页脚署名 · 关于浮层 · 拦截页复制网址（主题无关，均不依赖 --u）============ */
+:root {
+  --kf-z-footer: 11;                          /* 高于舞台遮罩 10，低于顶栏 20 */
+  --kf-footer-hit-extend: -11px;              /* 署名命中区仅向下扩展 */
+  --kf-footer-divider-h: 10px;
+  --kf-one-col: minmax(0, 1fr);
+  --kf-about-reward-w: 200px;
+  --kf-about-reward-w-compact: 168px;
+  --kf-about-cols: minmax(0, 1fr) var(--kf-about-reward-w);
+  --kf-about-cols-compact: minmax(0, 1fr) var(--kf-about-reward-w-compact);
+  --kf-about-max-w: 600px;
+  --kf-about-max-w-single: 440px;
+  --kf-about-qr-size: 168px;
+  --kf-about-qr-size-compact: 136px;
+  --kf-about-link-h: 28px;
+  --kf-gate-shell-max-w: 368px;
+  --kf-gate-action-h: 44px;
+  --kf-gate-url-h: 40px;
+}
+
+:root {
+  --kf-footer-divider: rgba(0, 0, 0, 0.16);
+  --kf-qr-plate: #FFFFFF;                     /* 深色模式下刻意不变，保证微信可扫 */
+  --kf-qr-plate-border: rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme="dark"] {
+  --kf-footer-divider: rgba(255, 255, 255, 0.18);
+  --kf-qr-plate: #FFFFFF;
+  --kf-qr-plate-border: rgba(255, 255, 255, 0.14);
+}

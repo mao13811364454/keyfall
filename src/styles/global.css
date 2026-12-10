@@ -348,10 +348,56 @@ h3 {
   position: absolute;
   bottom: 0;
   width: 100%;
+  display: grid;
+  grid-template-columns: var(--kf-three-cols);
+  align-items: center;
   text-align: center;
   height: var(--kf-footer-h);
+  line-height: var(--kf-footer-h);
+  white-space: nowrap;
+  z-index: var(--kf-z-footer);
+  pointer-events: none;
   color: var(--kf-text-tertiary);
   font-size: var(--kf-font-size-xs);
+}
+.kf-footer-start {
+  justify-self: end;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--kf-space-2);
+  padding-right: var(--kf-space-2);
+}
+.kf-footer-divider {
+  display: block;
+  width: 1px;
+  height: var(--kf-footer-divider-h);
+  background: var(--kf-footer-divider);
+}
+.kf-footer-signature {
+  pointer-events: auto;
+  position: relative;
+  height: 100%;
+  padding: 0 var(--kf-space-1);
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--kf-text-tertiary);
+  border-radius: var(--kf-radius-xs);
+  transition:
+    color var(--kf-dur-fast) var(--kf-ease-standard),
+    background-color var(--kf-dur-fast) var(--kf-ease-standard);
+}
+.kf-footer-signature::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 var(--kf-footer-hit-extend);
+}
+.kf-footer-signature:hover,
+.kf-footer-signature[aria-expanded='true'] {
+  color: var(--kf-text-secondary);
+}
+.kf-footer-hint {
+  text-align: center;
 }
 .kf-ready {
   position: absolute;
@@ -510,6 +556,7 @@ h3 {
   z-index: var(--kf-z-stage-overlay);
   display: grid;
   place-items: center;
+  padding-bottom: var(--kf-footer-h);
   background: var(--kf-scrim);
   backdrop-filter: var(--kf-backdrop);
   border-radius: var(--kf-radius-xl);
@@ -729,8 +776,10 @@ h3 {
 }
 .kf-gate {
   margin: auto;
-  max-width: var(--kf-gate-max-w);
-  height: 100vh;
+  max-width: var(--kf-gate-shell-max-w);
+  min-height: 100vh;
+  height: auto;
+  padding: var(--kf-space-6);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -949,7 +998,8 @@ h3 {
   line-height: var(--kf-line-body);
   color: var(--kf-text-secondary);
 }
-.kf-posture-parent {
+.kf-posture-parent,
+.kf-about-note {
   display: flex;
   align-items: baseline;
   gap: var(--kf-space-2);
@@ -958,7 +1008,8 @@ h3 {
   border-radius: var(--kf-radius-md);
   padding: var(--kf-space-2) var(--kf-space-3);
 }
-[data-compact='true'] .kf-posture-parent {
+[data-compact='true'] .kf-posture-parent,
+[data-compact='true'] .kf-about-note {
   padding: var(--kf-space-1) var(--kf-space-3);
 }
 .kf-posture-badge {
@@ -971,7 +1022,8 @@ h3 {
   border-radius: var(--kf-radius-pill);
   padding: var(--kf-space-0-5) var(--kf-space-2);
 }
-.kf-posture-parent p {
+.kf-posture-parent p,
+.kf-about-note p {
   font-size: var(--kf-font-size-xs);
   color: var(--kf-text-secondary);
 }
@@ -988,4 +1040,186 @@ h3 {
 .kf-posture-hint {
   font-size: var(--kf-font-size-xs);
   color: var(--kf-text-secondary);
+}
+
+/* ============ V1.3 关于浮层 ============ */
+.kf-about {
+  width: min(100%, var(--kf-about-max-w));
+  padding: var(--kf-posture-pad-y) var(--kf-posture-pad-x);
+  outline: none;
+}
+.kf-about:focus,
+.kf-about:focus-visible {
+  outline: none;
+}
+.kf-about[data-reward='off'] {
+  width: min(100%, var(--kf-about-max-w-single));
+}
+.kf-about .kf-heading {
+  align-items: flex-start;
+}
+.kf-about-body {
+  display: grid;
+  grid-template-columns: var(--kf-about-cols);
+  gap: var(--kf-space-5);
+  align-items: start;
+}
+.kf-about[data-reward='off'] .kf-about-body {
+  grid-template-columns: var(--kf-one-col);
+}
+.kf-about-story {
+  display: grid;
+  gap: var(--kf-space-2);
+  min-width: 0;
+}
+.kf-about .kf-about-lead {
+  font-size: var(--kf-font-size-md);
+  font-weight: var(--kf-font-weight-medium);
+  color: var(--kf-text-primary);
+}
+.kf-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kf-space-2);
+}
+.kf-about-link {
+  display: inline-block;
+  max-width: 100%;
+  height: var(--kf-about-link-h);
+  line-height: var(--kf-about-link-h);
+  padding: 0 var(--kf-space-3);
+  border-radius: var(--kf-radius-pill);
+  background: var(--kf-posture-surface-muted);
+  color: var(--kf-text-primary);
+  font-size: var(--kf-font-size-sm);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--kf-dur-fast) var(--kf-ease-standard);
+}
+.kf-about-link:hover {
+  background-image: linear-gradient(var(--kf-control-hover), var(--kf-control-hover));
+}
+.kf-about-reward {
+  display: grid;
+  justify-items: center;
+  gap: var(--kf-space-2);
+  width: 100%;
+  min-width: 0;
+}
+.kf-about-qr {
+  background: var(--kf-qr-plate);
+  border: 1px solid var(--kf-qr-plate-border);
+  border-radius: var(--kf-radius-lg);
+  padding: var(--kf-space-2);
+}
+.kf-about-qr img {
+  display: block;
+  width: var(--kf-about-qr-size);
+  height: var(--kf-about-qr-size);
+  border-radius: 50%;
+}
+.kf-about .kf-about-caption {
+  font-size: var(--kf-font-size-xs);
+  color: var(--kf-text-secondary);
+  text-align: center;
+  white-space: normal;
+}
+.kf-about .kf-about-hint {
+  font-size: var(--kf-font-size-2xs);
+  color: var(--kf-text-tertiary);
+  text-align: center;
+}
+[data-compact='true'] .kf-about {
+  padding: var(--kf-posture-pad-y-compact) var(--kf-posture-pad-x-compact);
+  gap: var(--kf-space-2);
+}
+[data-compact='true'] .kf-about .kf-about-body {
+  grid-template-columns: var(--kf-about-cols-compact);
+  gap: var(--kf-space-4);
+}
+[data-compact='true'] .kf-about[data-reward='off'] .kf-about-body {
+  grid-template-columns: var(--kf-one-col);
+}
+[data-compact='true'] .kf-about .kf-about-qr img {
+  width: var(--kf-about-qr-size-compact);
+  height: var(--kf-about-qr-size-compact);
+}
+[data-compact='true'] .kf-about .kf-about-lead {
+  font-size: var(--kf-font-size-sm);
+}
+
+/* ============ V1.3 拦截页复制网址 ============ */
+.kf-gate-actions {
+  display: grid;
+  gap: var(--kf-space-2);
+  width: 100%;
+  margin-top: var(--kf-space-2);
+}
+.kf-gate-actions button {
+  height: var(--kf-gate-action-h);
+  border-radius: var(--kf-radius-md);
+  font-size: var(--kf-font-size-md);
+  font-weight: var(--kf-font-weight-medium);
+  white-space: normal;
+}
+.kf-gate-actions button:not(.kf-primary) {
+  background: var(--kf-control-track);
+}
+.kf-gate-actions button:disabled {
+  background: var(--kf-control-track);
+  color: var(--kf-text-secondary);
+  cursor: progress;
+}
+.kf-gate-status {
+  display: grid;
+  gap: var(--kf-space-2);
+  width: 100%;
+  font-size: var(--kf-font-size-sm);
+  color: var(--kf-text-secondary);
+}
+.kf-gate-status small {
+  font-size: var(--kf-font-size-xs);
+}
+.kf-gate-url {
+  width: 100%;
+  height: var(--kf-gate-url-h);
+  padding: 0 var(--kf-space-3);
+  background: var(--kf-bg-surface);
+  border: 1px solid var(--kf-hairline);
+  border-radius: var(--kf-radius-md);
+  color: var(--kf-text-primary);
+  font: inherit;
+  font-size: var(--kf-font-size-sm);
+}
+.kf-gate .kf-gate-signature {
+  margin-top: var(--kf-space-4);
+  font-size: var(--kf-font-size-2xs);
+  color: var(--kf-text-tertiary);
+}
+
+/* ============ V1.3 结算页保存战绩图 ============ */
+.kf-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kf-space-1);
+}
+.kf-share:disabled {
+  cursor: progress;
+  color: var(--kf-text-tertiary);
+}
+.kf-sheet-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--kf-space-2);
+}
+.kf-sheet .kf-share-status {
+  font-size: var(--kf-font-size-xs);
+  color: var(--kf-text-secondary);
+}
+.kf-sheet .kf-share-status:empty {
+  width: 0;
+  height: 0;
 }

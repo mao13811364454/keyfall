@@ -395,3 +395,116 @@ it.each(['record', 'clearProgress'] as const)('protects recovered storage after 
   expect(result.current.ledger.initialRecovered).toBe(false);
   expect(write).toHaveBeenCalledTimes(1);
 });
+
+it.each(['openAbout', 'toggleAbout'] as const)('%s pauses a round and blocks input until the panel closes', (open) => {
+  const { result } = mountGame();
+  const { controller } = observeHandGuide();
+  act(() => result.current.game.attachHandGuide(controller));
+  home();
+  expect(result.current.game.phase).toBe('playing');
+  act(() => {
+    result.current.game[open]();
+    result.current.game.openAbout();
+  });
+  expect(result.current.game.phase).toBe('paused');
+  expect(result.current.game.aboutOpen).toBe(true);
+  frameAt(150_000);
+  expect(keyDown('Space').defaultPrevented).toBe(false);
+  keyDown('KeyA');
+  home();
+  expect(controller.onFeedback).not.toHaveBeenCalled();
+  expect(result.current.game.phase).toBe('paused');
+  expect(result.current.game.heldHoming.size).toBe(0);
+  act(() => result.current.game.toggleAbout());
+  expect(result.current.game.aboutOpen).toBe(false);
+  expect(result.current.game.phase).toBe('paused');
+  home();
+  expect(result.current.game.phase).toBe('playing');
+});
+
+it('retains the same finished result while about blocks restart beyond cooldown', () => {
+  const { result } = mountGame();
+  home();
+  frameAt(150_000);
+  const finished = result.current.game.result;
+  expect(finished).not.toBeNull();
+  act(() => result.current.game.openAbout());
+  now += FINISHED_RESTART_COOLDOWN_MS + 1;
+  home();
+  expect(result.current.game.phase).toBe('finished');
+  expect(result.current.game.result).toBe(finished);
+  act(() => result.current.game.closeAbout());
+  expect(result.current.game.aboutOpen).toBe(false);
+  expect(result.current.game.result).toBe(finished);
+  focusButton();
+  keyDown('KeyF');
+  keyDown('KeyJ');
+  expect(document.activeElement).toBe(document.body);
+  expect(result.current.game.phase).toBe('playing');
+});
+
+it('switches the initial guide to about, marks it seen once and returns to ready on close', () => {
+  const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+  const { result, onMarkGuideSeen } = mountGame();
+  expect(result.current.game.guideOpen).toBe(true);
+  act(() => {
+    result.current.game.openAbout();
+    result.current.game.openAbout();
+  });
+  expect(result.current.game.guideOpen).toBe(false);
+  expect(result.current.game.aboutOpen).toBe(true);
+  home();
+  expect(result.current.game.phase).toBe('ready');
+  expect(result.current.game.heldHoming.size).toBe(0);
+  act(() => {
+    result.current.game.closeAbout();
+    result.current.game.closeAbout();
+  });
+  expect(result.current.game.aboutOpen).toBe(false);
+  expect(result.current.game.guideOpen).toBe(false);
+  expect(result.current.game.phase).toBe('ready');
+  expect(onMarkGuideSeen).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(loadLedger().ledger.preferences.fingerGuideSeen).toBe(true);
+});
+
+it('preserves damaged storage through manual guide and about even after recovery is acknowledged', () => {
+  const damaged = '{"preferences":';
+  localStorage.setItem(LEDGER_STORAGE_KEY, damaged);
+  const write = vi.spyOn(Object.getPrototypeOf(localStorage), 'setItem');
+  const { result, onMarkGuideSeen } = mountGame();
+  expect(result.current.game.guideOpen).toBe(false);
+  act(() => result.current.ledger.dismissRecovered());
+  act(() => result.current.game.toggleGuide());
+  expect(result.current.game.guideOpen).toBe(true);
+  act(() => result.current.game.openAbout());
+  expect(result.current.game.guideOpen).toBe(false);
+  expect(result.current.game.aboutOpen).toBe(true);
+  act(() => result.current.game.closeAbout());
+  expect(result.current.game.aboutOpen).toBe(false);
+  expect(result.current.game.guideOpen).toBe(false);
+  expect(result.current.game.phase).toBe('ready');
+  expect(onMarkGuideSeen).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  expect(localStorage.getItem(LEDGER_STORAGE_KEY)).toBe(damaged);
+});
+
+it('replaces the ledger with about and clears about when height falls below 522', () => {
+  const { result } = mountGame();
+  act(() => result.current.game.toggleLedger());
+  expect(result.current.game.open).toBe(true);
+  act(() => result.current.game.closeAbout());
+  expect(result.current.game.open).toBe(true);
+  act(() => result.current.game.openAbout());
+  expect(result.current.game.aboutOpen).toBe(true);
+  expect(result.current.game.open).toBe(false);
+  vi.stubGlobal('innerHeight', 521);
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(result.current.device.reason).toBe('height');
+  expect(result.current.game.aboutOpen).toBe(false);
+  vi.stubGlobal('innerHeight', 522);
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(result.current.device.reason).toBeNull();
+  expect(result.current.game.aboutOpen).toBe(false);
+  expect(result.current.game.open).toBe(false);
+});

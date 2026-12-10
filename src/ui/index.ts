@@ -15,6 +15,7 @@ export * from './components/keyboardController';
 export * from './components/handGuideController';
 export * from './components/HandGuideOverlay';
 export * from './components/PostureGuideModal';
+export * from './components/AboutModal';
 export * from './components/Hud';
 export * from './components/HomingPrompt';
 export * from './components/ReadyPrompt';

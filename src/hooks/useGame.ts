@@ -210,6 +210,19 @@ export function useGame(
       setPanel('guide');
     }
   }
+  function openAbout() {
+    if (panel.current === 'about') return;
+    pause();
+    if (panel.current === 'guide') dismissGuide('about');
+    else setPanel('about');
+  }
+  function closeAbout() {
+    if (panel.current === 'about') setPanel('none');
+  }
+  function toggleAbout() {
+    if (panel.current === 'about') closeAbout();
+    else openAbout();
+  }
   return {
     phase,
     heldHoming,
@@ -231,5 +244,9 @@ export function useGame(
     toggleGuide,
     closeGuide,
     dismissGuide: closeGuide,
+    aboutOpen: activePanel === 'about',
+    openAbout,
+    closeAbout,
+    toggleAbout,
   };
 }

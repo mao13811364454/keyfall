@@ -62,8 +62,16 @@ function click(name: string) {
 function select(group: string, name: string) {
   fireEvent.click(within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name }));
 }
+function gameStatus(root: Document) {
+  return root.querySelector('.kf-shell > .kf-sr[role="status"]')!;
+}
 function phase(expected: keyof typeof copy.phases) {
-  expect(screen.getByRole('status').textContent).toContain(copy.phases[expected]);
+  expect(gameStatus(document).textContent).toContain(copy.phases[expected]);
+}
+function pressButton(name: string) {
+  const control = button(name);
+  fireEvent.pointerDown(control);
+  fireEvent.click(control);
 }
 function resize(width: number, height: number) {
   vi.stubGlobal('innerWidth', width);
@@ -132,7 +140,7 @@ function openProductionTab() {
     result: () => view.queryByRole('heading', { name: copy.finished }),
     select: (group: string, name: string) =>
       within(view.getByRole('radiogroup', { name: group })).getByRole<HTMLButtonElement>('radio', { name }).click(),
-    status: () => view.getByRole('status').textContent,
+    status: () => gameStatus(tab.document).textContent,
     press,
     home() {
       press('KeyF'); press('KeyJ');
@@ -959,6 +967,163 @@ describe('V1.2 姿势卡与指法引导', () => {
     expect(writes).toHaveBeenCalledTimes(1);
   });
 
+  describe('关于 KeyFall', () => {
+    const about = () => screen.queryByRole('dialog', { name: '关于 KeyFall' });
+    const pressSignature = () => pressButton('Made by Mao');
+    const escapeAbout = () => key('Escape', {}, about()!);
+
+    it('首次自动弹出的姿势卡切到关于，关闭后回到准备态且只记一次已看', () => {
+      const writes = watchWrites();
+      mount();
+      expect(posture()).toBeTruthy();
+      expect(writes).not.toHaveBeenCalled();
+      pressSignature();
+      expect(about()).toBeTruthy();
+      expect(posture()).toBeNull();
+      expect(overlays()).toHaveLength(1);
+      escapeAbout();
+      phase('ready');
+      expect(about()).toBeNull();
+      expect(posture()).toBeNull();
+      expect(writes).toHaveBeenCalledExactlyOnceWith(LEDGER_STORAGE_KEY, expect.any(String));
+      expect(loadLedger().ledger.preferences.fingerGuideSeen).toBe(true);
+    });
+
+    it('暂停和结算打开关于期间阻断 F+J，关闭后恢复暂停提示与原结算数据', () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      mount();
+      home();
+      phase('playing');
+      key('Escape');
+      const pause = () => screen.queryByRole('region', { name: copy.paused });
+      expect(pause()).toBeTruthy();
+      pressSignature();
+      expect(pause()).toBeNull();
+      expect(about()).toBeTruthy();
+      expect(overlays()).toHaveLength(1);
+      home();
+      phase('paused');
+      expect(about()).toBeTruthy();
+      escapeAbout();
+      expect(about()).toBeNull();
+      expect(pause()).toBeTruthy();
+      expect(overlays()).toHaveLength(1);
+      home();
+      for (const note of stageOneNotes) {
+        advance(note.hitTimeMs - 1 - now);
+        key(note.code);
+        release(note.code);
+      }
+      finish();
+      phase('finished');
+      const result = () => screen.queryByRole('region', { name: copy.finished });
+      const readResult = () => {
+        const sheet = within(result()!);
+        return {
+          accuracy: sheet.getByText(copy.accuracy, { exact: false }).querySelector('strong')?.textContent,
+          score: sheet.getByText(copy.score, { exact: false }).querySelector('b')?.textContent,
+          maxCombo: sheet.getByText(copy.maxCombo, { exact: false }).querySelector('b')?.textContent,
+          badge: sheet.getByText(copy.badges.perfect).textContent,
+        };
+      };
+      const original = readResult();
+      expect(original).toEqual({
+        accuracy: '100%', score: expect.stringMatching(/^[1-9][0-9]+$/),
+        maxCombo: String(stageOneNotes.length), badge: copy.badges.perfect,
+      });
+      pressSignature();
+      expect(result()).toBeNull();
+      expect(about()).toBeTruthy();
+      expect(overlays()).toHaveLength(1);
+      advance(FINISHED_RESTART_COOLDOWN_MS + 1);
+      home();
+      phase('finished');
+      expect(about()).toBeTruthy();
+      expect(result()).toBeNull();
+      escapeAbout();
+      expect(about()).toBeNull();
+      expect(overlays()).toHaveLength(1);
+      expect(readResult()).toEqual(original);
+      expect(loadLedger().ledger.totalRounds).toBe(1);
+    });
+
+    it('损坏账本确认恢复后从手动姿势卡切到关于，全程零写入', () => {
+      const raw = JSON.stringify({
+        ...oldLedger,
+        preferences: { ...oldLedger.preferences, showFingerGuide: 1 },
+      }, null, 2);
+      localStorage.setItem(LEDGER_STORAGE_KEY, raw);
+      const writes = watchWrites();
+      mount();
+      expect(posture()).toBeNull();
+      pressButton(copy.ledger);
+      expect(within(records()!).getByText(copy.recovered)).toBeTruthy();
+      key('Escape');
+      expect(records()).toBeNull();
+      pressButton(copy.postureGuide);
+      expect(posture()).toBeTruthy();
+      pressSignature();
+      expect(posture()).toBeNull();
+      expect(about()).toBeTruthy();
+      expect(overlays()).toHaveLength(1);
+      escapeAbout();
+      phase('ready');
+      expect(about()).toBeNull();
+      expect(posture()).toBeNull();
+      expect(writes).not.toHaveBeenCalled();
+      expect(localStorage.getItem(LEDGER_STORAGE_KEY)).toBe(raw);
+    });
+
+    it.each([[3, 'Space'], [5, 'Enter']] as const)(
+      '第 %i 关 IME Escape 归焦署名，F+J 同步清焦点后命中 %s',
+      (stage, code) => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        const chart = generateChart({ ...config, stage }, 0.5 * 2 ** 32);
+        const note = chart.notes.find((n) => n.code === code && !n.isBlind)!;
+        const view = mount();
+        click(copy.postureStart);
+        select(copy.stage, String(stage));
+        home();
+        advance(note.hitTimeMs - 1);
+        const slot = () => view.container.querySelector(`[data-note-id="${note.id}"]`);
+        expect(slot()).toBeTruthy();
+
+        pressSignature();
+        phase('paused');
+        expect(about()).toBeTruthy();
+        const escape = key('Escape', { key: 'Process', isComposing: true }, about()!);
+        expect(escape.defaultPrevented).toBe(true);
+        expect(about()).toBeNull();
+        const signature = view.container.querySelector('[data-kf-about-trigger]');
+        expect(signature).toBe(button('Made by Mao'));
+        expect(document.activeElement).toBe(signature);
+        expect(screen.getByText(copy.frozen)).toBeTruthy();
+
+        key('KeyF', {}, document.activeElement!);
+        let focusedDuringKeydown: Element | null | undefined;
+        window.addEventListener('keydown', () => {
+          focusedDuringKeydown = document.activeElement;
+        }, { once: true });
+        key('KeyJ', {}, document.activeElement!);
+        expect(focusedDuringKeydown).toBe(document.body);
+        release('KeyF');
+        release('KeyJ');
+        phase('playing');
+        expect(slot()).toBeTruthy();
+
+        const hit = key(code, { key: code === 'Space' ? ' ' : 'Enter' }, document.activeElement!);
+        expect(hit.defaultPrevented).toBe(true);
+        release(code);
+        expect(slot()).toBeNull();
+        expect(view.container.querySelector('[data-kf-feedback-layer] [data-active]')).toBeTruthy();
+        expect(about()).toBeNull();
+        phase('playing');
+        finish();
+        expect(view.container.querySelector('.kf-stats')?.firstElementChild?.textContent).toBe('命中 1');
+      },
+    );
+  });
+
   it('首次自动弹卡时从实际焦点按 F+J，记为已看并直接发车', () => {
     const writes = watchWrites();
     mount();
@@ -1293,9 +1458,32 @@ describe('V1.2 姿势卡与指法引导', () => {
 });
 
 describe('生产零网络门禁', () => {
+  const repositoryUrl = 'https://github.com/mao13811364454/keyfall';
+  const sourceRepositoryLiteral = `'${repositoryUrl}'`;
+  const bundledRepositoryLiteral = JSON.stringify(repositoryUrl);
+  const creatorFile = 'src/config/creator.ts';
+  const repositoryLinkIssue = (source: string, issues: string[], literal: string) => {
+    // 只豁免一个创作者链接 href，重复出现的同一 URL 仍会被报告。
+    const links = source.matchAll(/\blabel:\s*(['"])[^'"\n]*\1,\s*href:\s*("[^"]*"|'[^']*')/g);
+    return [...links].some(([, , href]) => href === literal) ? issues.indexOf(literal) : -1;
+  };
+  const sourceIssues = (file: string, source = readFileSync(file, 'utf8')) => {
+    const issues = networkIssues(file, source);
+    if (file !== creatorFile) return issues;
+    const allowedIndex = repositoryLinkIssue(source, issues, sourceRepositoryLiteral);
+    return issues.filter((_, index) => index !== allowedIndex);
+  };
+
   it('扫描所有非测试源码与 HTML 入口', () => {
     const files = [...filesUnder('src').filter((f) => /\.(?:tsx?|css)$/.test(f)), 'index.html'];
-    expect(files.flatMap((f) => networkIssues(f).map((issue) => [f, issue]))).toEqual([]);
+    expect(files.flatMap((f) => sourceIssues(f).map((issue) => [f, issue]))).toEqual([]);
+    const link = `const link = { label: 'GitHub 开源', href: ${sourceRepositoryLiteral} };`;
+    expect(sourceIssues(creatorFile, link)).toEqual([]);
+    expect(sourceIssues('src/other.ts', link)).toEqual([sourceRepositoryLiteral]);
+    expect(sourceIssues(creatorFile, link.replace(repositoryUrl, `${repositoryUrl}/issues`)))
+      .toEqual([`'${repositoryUrl}/issues'`]);
+    expect(sourceIssues(creatorFile, `${link} const image = { src: ${sourceRepositoryLiteral} };`))
+      .toEqual([sourceRepositoryLiteral]);
   });
 
   it('模式二勾选 Space 时才加载的远程图也必须拦截', () => {
@@ -1317,7 +1505,7 @@ describe('生产零网络门禁', () => {
     expect(networkIssues('fixture.html', '<source src="//cdn.example/a">', true)).toHaveLength(1);
   });
 
-  it('重建并扫描真实 dist 的 HTML、CSS、JS，放行打包器预加载与 React 非网络字面量', () => {
+  it('重建并扫描真实 dist，仅放行既有例外与 GitHub 仓库链接', () => {
     const files = buildProduction();
     expect(files).toContain('dist/index.html');
     expect(files.some((f) => f.endsWith('/preview.html'))).toBe(false);
@@ -1344,11 +1532,15 @@ describe('生产零网络门禁', () => {
       '"https://react.dev/errors/"',
       '"http://www.w3.org/1999/xlink"',
       '"http://www.w3.org/XML/1998/namespace"',
+      bundledRepositoryLiteral,
     ]);
-    const bundledIssues = (file: string, source: string) => file.endsWith('.js')
-      ? networkIssues(file, source.replace(modulePreloadPolyfill, ''), true)
-        .filter((issue) => !bundledAllowlist.has(issue))
-      : networkIssues(file, source, true);
+    const bundledIssues = (file: string, source: string) => {
+      if (!file.endsWith('.js')) return networkIssues(file, source, true);
+      const issues = networkIssues(file, source.replace(modulePreloadPolyfill, ''), true);
+      const allowedIndex = repositoryLinkIssue(source, issues, bundledRepositoryLiteral);
+      return issues.filter((issue, index) => !bundledAllowlist.has(issue)
+        || (issue === bundledRepositoryLiteral && index !== allowedIndex));
+    };
     expect(
       files
         .filter((f) => /\.(html|css|js)$/.test(f))
@@ -1357,5 +1549,9 @@ describe('生产零网络门禁', () => {
     const entry = files.find((file) => file.endsWith('.js') && modulePreloadPolyfill.test(readFileSync(file, 'utf8')))!;
     expect(entry).toBeDefined();
     expect(bundledIssues(entry, `${readFileSync(entry, 'utf8')}\nfetch('/metrics');`)).toEqual(['fetch']);
+    expect(bundledIssues(entry, `const image = { src: ${bundledRepositoryLiteral} };`))
+      .toEqual([bundledRepositoryLiteral]);
+    expect(bundledIssues('dist/assets/index.css', `.x{background:url(${repositoryUrl})}`))
+      .toEqual([repositoryUrl]);
   });
 });
